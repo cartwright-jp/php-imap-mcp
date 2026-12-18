@@ -134,6 +134,30 @@ final class ApplicationTest extends TestCase
         self::assertNull($this->mailbox->lastCriteria);
     }
 
+    public function testMoveEmailIsOffByDefaultAndListedOnlyWhenEnabled(): void
+    {
+        $refused = $this->decode($this->app()->handle(
+            $this->toolCall('move_email', ['uidvalidity' => 100, 'uids' => [7], 'to_folder' => 'Archive']),
+        ));
+        self::assertSame('Unknown tool: move_email', $refused['error']['message']);
+        self::assertSame([], $this->mailbox->moves);
+
+        $this->mailbox->uidValidity['Archive'] = 200;
+        $this->mailbox->summaries['INBOX'][7] = MailFixtures::summary(7, 'subject', 'snippet');
+        $app = $this->app(TestConfig::config(['tools' => ['move_email' => true]]));
+
+        $list = $this->decode($app->handle($this->modern('tools/list', [])));
+        self::assertContains('move_email', array_column($list['result']['tools'], 'name'));
+
+        $result = $this->decode($app->handle(
+            $this->toolCall('move_email', ['uidvalidity' => 100, 'uids' => [7], 'to_folder' => 'Archive']),
+        ))['result'];
+        self::assertFalse($result['isError']);
+        self::assertSame(1, $result['structuredContent']['moved']);
+        $event = $this->audit->events('tools/call')[1];
+        self::assertSame(['folder' => null, 'to_folder' => 'Archive', 'uids' => 1, 'moved' => 1], $event['arguments']);
+    }
+
     public function testInvalidArgumentsAreAuditedWithoutTheirValues(): void
     {
         $this->app()->handle($this->toolCall('search_emails', ['from' => 'secret@example.com', 'limit' => 999]));

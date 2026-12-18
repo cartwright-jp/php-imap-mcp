@@ -56,6 +56,16 @@ interface Mailbox
     public function appendDraft(string $folder, string $message, string $messageId): ?int;
 
     /**
+     * Moves exactly these messages to another folder (IMAP MOVE, or COPY and a UID EXPUNGE of only these UIDs).
+     * Refuses rather than expunge other messages that happen to be marked \Deleted.
+     *
+     * @return int how many of the UIDs existed and were moved
+     *
+     * @throws MailException also when $uidValidity is no longer the folder's (UIDs from an old search)
+     */
+    public function move(string $folder, int $uidValidity, UidSet $uids, string $toFolder): int;
+
+    /**
      * Disconnects. Safe to call more than once and when never connected.
      */
     public function close(): void;

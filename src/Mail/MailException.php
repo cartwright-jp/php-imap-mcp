@@ -47,6 +47,15 @@ class MailException extends RuntimeException
         ));
     }
 
+    public static function unsafeExpunge(string $folder): self
+    {
+        return new self(sprintf(
+            "Folder '%s' has other messages marked as deleted, and this server cannot remove only the requested "
+                . 'ones. Nothing was changed.',
+            $folder,
+        ));
+    }
+
     public static function serverError(): self
     {
         return new self('The mail server returned an error.');

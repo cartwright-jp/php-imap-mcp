@@ -34,6 +34,8 @@ final class OAuthSettings
         public readonly array $clients,
         public readonly ?string $draftsFolder = null,
         public readonly ?string $sentFolder = null,
+        /** Trash folder that move_email refuses while policy.deny_move_to_trash is on; null = detect it. */
+        public readonly ?string $trashFolder = null,
     ) {
     }
 
@@ -121,6 +123,7 @@ final class OAuthSettings
             null,
             $this->draftsFolder,
             $this->sentFolder,
+            $this->trashFolder,
         );
     }
 

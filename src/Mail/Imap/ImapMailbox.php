@@ -19,6 +19,7 @@ use Cartwright\ImapMcp\Mail\Mime\HtmlToText;
 use Cartwright\ImapMcp\Mail\Mime\TransferDecoder;
 use Cartwright\ImapMcp\Mail\SearchCriteria;
 use Cartwright\ImapMcp\Mail\SearchResult;
+use Cartwright\ImapMcp\Mail\UidSet;
 use DateTimeImmutable;
 use Throwable;
 use Webklex\PHPIMAP\Config as WebklexConfig;
@@ -64,6 +65,8 @@ final class ImapMailbox implements Mailbox
     ];
 
     private ?ImapProtocol $imap = null;
+    /** @var list<string>|null uppercase CAPABILITY atoms, read once per connection */
+    private ?array $capabilities = null;
     /** @var array{name: string, writable: bool, uidValidity: int}|null */
     private ?array $selected = null;
 
@@ -336,6 +339,29 @@ final class ImapMailbox implements Mailbox
         return $uids === [] ? null : max($uids);
     }
 
+    public function move(string $folder, int $uidValidity, UidSet $uids, string $toFolder): int
+    {
+        $destination = self::encodeName($toFolder);
+        if ($this->statusOf($destination, ['MESSAGES']) === null) {
+            throw MailException::folderNotFound($toFolder);
+        }
+        $existing = $this->existingUids($folder, $uidValidity, $uids);
+        if ($existing === null) {
+            return 0;
+        }
+        $imap = $this->connection();
+        $target = $imap->escapeString($destination);
+        if ($this->hasCapability('MOVE')) {
+            $this->command('UID MOVE', [$existing->toImap(), $target]); // RFC 6851
+        } else {
+            $this->assertExpungeIsSafe($folder, $existing);
+            $this->command('UID COPY', [$existing->toImap(), $target]);
+            $this->removeUids($existing);
+        }
+
+        return $existing->count();
+    }
+
     public function close(): void
     {
         if ($this->imap !== null) {
@@ -345,6 +371,7 @@ final class ImapMailbox implements Mailbox
             }
             $this->imap = null;
             $this->selected = null;
+            $this->capabilities = null;
         }
     }
 
@@ -389,6 +416,7 @@ final class ImapMailbox implements Mailbox
             $this->account->imapEncryption,
         );
         $imap->setConnectionTimeout($this->timeoutSec);
+        $this->capabilities = null;
         // stream_socket_client() reports TLS and DNS problems as PHP warnings naming the host; keep them out
         // of the output and report one safe error instead.
         set_error_handler(static fn (): bool => true);
@@ -438,6 +466,146 @@ final class ImapMailbox implements Mailbox
         $this->selected = ['name' => $raw, 'writable' => $writable, 'uidValidity' => $result['uidvalidity']];
 
         return $result['uidvalidity'];
+    }
+
+    /**
+     * The UIDs of the set that are still in the folder, after checking that the UIDs belong to this UIDVALIDITY.
+     * Opens the folder writable.
+     */
+    private function existingUids(string $folder, int $uidValidity, UidSet $uids): ?UidSet
+    {
+        if ($this->open($folder, true) !== $uidValidity) {
+            throw MailException::uidValidityChanged($folder);
+        }
+        $found = $this->searchUids(['UID', $uids->toImap()]);
+        $found = array_values(array_intersect($found, $uids->uids)); // never more than was asked for
+
+        return $found === [] ? null : new UidSet($found);
+    }
+
+    /**
+     * Without UIDPLUS, EXPUNGE removes every message marked \Deleted in the folder, not only ours: refuse when
+     * any other message is marked. Call with the folder open writable.
+     */
+    private function assertExpungeIsSafe(string $folder, UidSet $uids): void
+    {
+        if ($this->hasCapability('UIDPLUS')) {
+            return;
+        }
+        if (array_diff($this->searchUids(['DELETED']), $uids->uids) !== []) {
+            throw MailException::unsafeExpunge($folder);
+        }
+    }
+
+    /**
+     * Marks exactly these UIDs \Deleted and expunges them (UID EXPUNGE with UIDPLUS; otherwise EXPUNGE, made safe by
+     * assertExpungeIsSafe()). Call with the folder open writable.
+     */
+    private function removeUids(UidSet $uids): void
+    {
+        $this->command('UID STORE', [$uids->toImap(), '+FLAGS.SILENT', '(\\Deleted)']);
+        if ($this->hasCapability('UIDPLUS')) {
+            $this->command('UID EXPUNGE', [$uids->toImap()]); // RFC 4315: only these UIDs
+        } else {
+            $this->command('EXPUNGE', []);
+        }
+    }
+
+    /**
+     * UID SEARCH in the open folder.
+     *
+     * @param list<string> $criteria
+     *
+     * @return list<int>
+     */
+    private function searchUids(array $criteria): array
+    {
+        $uids = [];
+        foreach ($this->command('UID SEARCH', $criteria) as $tokens) {
+            if (($tokens[0] ?? null) !== 'SEARCH') {
+                continue;
+            }
+            foreach (array_slice($tokens, 1) as $uid) {
+                if (is_string($uid) && ctype_digit($uid)) {
+                    $uids[] = (int) $uid;
+                }
+            }
+        }
+
+        return $uids;
+    }
+
+    /**
+     * STATUS of a folder (raw IMAP name), or null when it does not exist.
+     *
+     * @param list<string> $items
+     *
+     * @return array<string, int>|null
+     */
+    private function statusOf(string $raw, array $items): ?array
+    {
+        $imap = $this->connection();
+        try {
+            $responses = $this->command('STATUS', [$imap->escapeString($raw), '(' . implode(' ', $items) . ')']);
+        } catch (MailException $e) {
+            if ($e->getCode() === MailException::UNAVAILABLE) {
+                throw $e;
+            }
+
+            return null;
+        }
+        foreach ($responses as $tokens) {
+            if (($tokens[0] ?? null) !== 'STATUS' || !is_array($tokens[2] ?? null)) {
+                continue;
+            }
+            $out = [];
+            foreach (ResponseParser::pairs($tokens[2]) as $name => $value) {
+                if (is_string($value) && ctype_digit($value)) {
+                    $out[strtoupper($name)] = (int) $value;
+                }
+            }
+
+            return $out;
+        }
+
+        return null;
+    }
+
+    private function hasCapability(string $name): bool
+    {
+        if ($this->capabilities === null) {
+            $atoms = [];
+            foreach ($this->command('CAPABILITY', []) as $tokens) {
+                if (is_string($tokens[0] ?? null) && strtoupper($tokens[0]) === 'CAPABILITY') {
+                    foreach (array_slice($tokens, 1) as $atom) {
+                        if (is_string($atom)) {
+                            $atoms[] = strtoupper($atom);
+                        }
+                    }
+                }
+            }
+            $this->capabilities = $atoms;
+        }
+
+        return in_array(strtoupper($name), $this->capabilities, true);
+    }
+
+    /**
+     * Sends one command and reads its untagged responses; a NO or BAD becomes a MailException.
+     *
+     * @param list<mixed> $tokens
+     *
+     * @return list<list<mixed>>
+     */
+    private function command(string $command, array $tokens): array
+    {
+        $imap = $this->connection();
+        $tag = null;
+        $this->call(static function () use ($imap, $command, $tokens, &$tag): void {
+            $imap->sendRequest($command, $tokens, $tag);
+        });
+
+        return $this->readUntilTagged((string) $tag);
     }
 
     /**

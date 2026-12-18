@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- `move_email` (off by default, as planned for 0.3): moves an explicit list of UIDs (1 to 500) to another folder, only while the folder's `uidvalidity` is the one given, and reports how many were requested and moved. Uses `UID MOVE` (RFC 6851) when the server has it; otherwise `UID COPY`, then `UID EXPUNGE` (RFC 4315) of only those UIDs. Without UIDPLUS it uses `EXPUNGE` and refuses, changing nothing, when other messages in the folder are marked `\Deleted`. Moving to the trash folder is refused while `policy.deny_move_to_trash` is true (the default). The audit log records the folder names and the number of UIDs, never the UIDs or the messages.
+- `auth.oauth.folders.trash` (default `null`): a trash folder for `policy.deny_move_to_trash` to cover in addition to the one the server marks `\Trash` or that is recognised by its name. Courier-IMAP has no SPECIAL-USE, so set it there when the trash has an unusual name. `bin/check-config.php --login` shows the trash folders and warns when `move_email` is on and none is found.
+
 ## [0.2.0] - 2026-11-20
 
 ### Added

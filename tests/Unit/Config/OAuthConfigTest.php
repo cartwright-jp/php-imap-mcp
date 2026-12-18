@@ -61,6 +61,16 @@ final class OAuthConfigTest extends TestCase
         self::assertFalse($oauth->isEmailAllowed('user@example.com.evil.example'));
     }
 
+    public function testTrashFolderIsOptionalAndReachesTheAccount(): void
+    {
+        self::assertNull(TestConfig::config()->oauth->account('user@example.com', 'x')->trashFolder);
+
+        $oauth = TestConfig::config(['auth' => ['oauth' => ['folders' => ['trash' => 'INBOX.Trash']]]])->oauth;
+
+        self::assertSame('INBOX.Trash', $oauth->trashFolder);
+        self::assertSame('INBOX.Trash', $oauth->account('user@example.com', 'x')->trashFolder);
+    }
+
     /**
      * @return iterable<string, array{array<string, mixed>, string}>
      */
@@ -112,6 +122,14 @@ final class OAuthConfigTest extends TestCase
                 ['id' => 'a', 'redirect_uris' => ['https://c.example/cb']],
             ]]]],
             'duplicates',
+        ];
+        yield 'trash folder not a string' => [
+            ['auth' => ['oauth' => ['folders' => ['trash' => 1]]]],
+            'auth.oauth.folders.trash',
+        ];
+        yield 'unknown folders key' => [
+            ['auth' => ['oauth' => ['folders' => ['bin' => 'INBOX.Trash']]]],
+            'unknown key auth.oauth.folders.bin',
         ];
         yield 'unknown oauth key' => [
             ['auth' => ['oauth' => ['allowed_domains' => ['example.com']]]],

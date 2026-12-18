@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Cartwright\ImapMcp\Tools;
 
+use Cartwright\ImapMcp\Mail\UidSet;
 use DateTimeImmutable;
 
 /**
@@ -125,6 +126,26 @@ final class Arguments
         }
 
         return $value;
+    }
+
+    /**
+     * A required, non-empty list of message UIDs (1 to 4294967295), at most $maxItems.
+     *
+     * @return list<int>
+     */
+    public function uidList(string $name, int $maxItems): array
+    {
+        $value = $this->arguments[$name] ?? null;
+        if (!is_array($value) || !array_is_list($value) || $value === [] || count($value) > $maxItems) {
+            throw new InvalidToolArguments(sprintf("'%s' must be a list of 1 to %d UIDs", $name, $maxItems));
+        }
+        $uids = [];
+        foreach ($value as $i => $item) {
+            $key = $name . "[$i]";
+            $uids[] = (new self([$key => $item], [$key]))->requiredInt($key, 1, UidSet::MAX_UID);
+        }
+
+        return $uids;
     }
 
     public function bool(string $name, bool $default): bool

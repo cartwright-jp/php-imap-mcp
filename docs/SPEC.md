@@ -216,7 +216,7 @@ MVPのツールは読み取り3つと下書き保存1つ。フラグ操作や移
 | `get_email` | 0.1 | 有効 | readOnly | folder、uid、uidvalidity（任意）、max\_chars（初期20000）、mark\_as\_read（初期 false） | ヘッダー、テキスト本文（HTMLのみの場合はテキスト化）、添付の名前・型・サイズ、Message-ID、In-Reply-To、References |
 | `save_draft` | 0.1 | 有効 | 書き込み（非破壊） | to、cc、subject、body（text）、in\_reply\_to\_uid（任意）、in\_reply\_to\_folder（初期 INBOX）、in\_reply\_to\_uidvalidity（任意）、quote（初期 none、0.2）、max\_quote\_chars（初期20000、0.2） | IMAP APPENDでDraftsフォルダに保存したuid。返信時はIn-Reply-ToとReferencesを自動で設定し、手元のメーラーで開いてそのまま送れる形にする。quote が full なら、返信元の本文をサーバーが引用する（0.2） |
 | `set_flags` | 0.3 | 無効 | 書き込み | folder、uids、seen、flagged | 更新件数 |
-| `move_email` | 0.3 | 無効 | 書き込み | folder、uids、to\_folder | 移動件数（Trashへの移動は設定で禁止できる） |
+| `move_email` | 0.3 | 無効 | 書き込み（非破壊） | folder（初期 INBOX）、uidvalidity、uids（1〜500件）、to\_folder | 指定した件数（requested）と、実際に移動した件数（moved）。ゴミ箱への移動は `policy.deny_move_to_trash`（初期 true）で拒否する |
 
 **共通ルール**
 
@@ -226,7 +226,23 @@ MVPのツールは読み取り3つと下書き保存1つ。フラグ操作や移
 - cursor は不透明な文字列で、検索条件に結びつける（別の条件で使うと `-32602`）。時間予算が尽きそうなときは、途中までの結果と cursor を返す
 - フォルダ名はUTF-8で受け渡す（IMAPの修正UTF-7との変換はサーバーが行う）。特殊用途は SPECIAL-USE のフラグで判定し、ないサーバーでは名前（Sent、送信済み、Drafts、下書き など）で推定する
 - `policy.allowed_folders` を設定した場合、`list_folders` にも許可したフォルダだけを出す
-- 監査ログに残す引数は、`search_emails` は使った条件の名前（検索語の値は残さない）、`get_email` は folder、uid、mark\_as\_read、`save_draft` は to、cc、subject、本文の文字数、in\_reply\_to\_uid、quote と引用の文字数（0.2、`quote_chars`。本文と引用の中身は残さない）
+- 監査ログに残す引数は、`search_emails` は使った条件の名前（検索語の値は残さない）、`get_email` は folder、uid、mark\_as\_read、`save_draft` は to、cc、subject、本文の文字数、in\_reply\_to\_uid、quote と引用の文字数（0.2、`quote_chars`。本文と引用の中身は残さない）、`move_email` は folder、to\_folder、uids の件数、移動した件数（0.3、`moved`。UID の値、件名、本文は残さない）
+
+**move_email の詳細（v0.3）**
+
+指定したメールを別のフォルダへ移す。整理（受信箱からプロジェクト別のフォルダへ移すなど）のためのツールで、削除の代わりには使わせない。
+
+- 初期は無効（`tools.move_email` が `false`）。有効にしたときだけ `tools/list` に現れる
+- `uidvalidity` は必須。`search_emails` が返した値を渡し、フォルダの UIDVALIDITY が変わっていたら何も移さずにエラーにして、再検索を促す（`get_email` と違い省略できない。古い UID で別のメールを動かさないため）
+- 移すのは `uids` に並べた UID だけ（1〜500件。重複は除く）。`*` や範囲の指定は受け付けない。移す前に `UID SEARCH UID` で今もあるものを確かめ、ないものは数えずに飛ばす。応答の `requested` は指定した件数、`moved` は実際に移した件数
+- 移動先（`to_folder`）が存在しなければエラーにする（フォルダは作らない）。移動元と同じフォルダならエラーにする
+- `policy.allowed_folders` は、移動元と移動先の両方に適用する
+- ゴミ箱への移動: `policy.deny_move_to_trash` が `true`（初期値）のあいだは、移動先がゴミ箱なら拒否する。ゴミ箱とみなすのは、(1) `auth.oauth.folders.trash` に設定したフォルダ、(2) SPECIAL-USE の `\Trash` が付いたフォルダ、(3) 特殊用途のフラグがないフォルダのうち、名前（Trash、ゴミ箱、Deleted Items など）からゴミ箱と推定したもの（「共通ルール」の推定と同じ）。設定は検出を置き換えず、検出に加える（設定を誤っても、本当のゴミ箱への移動が許されないようにする）。Courier-IMAP（XServer）は SPECIAL-USE に対応していないので、ゴミ箱の名前から推定できない場合は `auth.oauth.folders.trash` を設定する。`bin/check-config.php --login` は、ゴミ箱とみなすフォルダを表示し、`move_email` が有効なのにゴミ箱が見つからないとき、設定したゴミ箱が存在しないときに警告する
+- IMAP の操作: MOVE（RFC 6851）があれば `UID MOVE`。なければ `UID COPY` の後、移したメールに `UID STORE +FLAGS.SILENT (\Deleted)` を付けて消去する。消去は、UIDPLUS（RFC 4315）があれば `UID EXPUNGE` で指定した UID だけにする。UIDPLUS がなければ `EXPUNGE` を使うしかなく、これはフォルダの中で `\Deleted` が付いたメールをすべて消すため、移動元に他の `\Deleted` のメールがあるときは、何も変えずにエラーにする（他のメールソフトが削除の印だけを付けたメールを、巻き込んで消さないため）
+- 限界（UIDPLUS がないサーバー）: `\Deleted` の確認から `EXPUNGE` までのあいだに、別のメールソフトが移動元のメールに `\Deleted` を付けると、そのメールも消える。確認と消去を1つの操作にする方法が IMAP にないため、この短い間の競合は防げない
+- 限界（MOVE がないサーバー）: `UID COPY` の後で `UID STORE` か消去が失敗すると、メールは移動元と移動先の両方に残る（失われはしない）。エラーで返すので、AI か利用者が確かめる
+- annotations は readOnly でも destructive でもない（メールは移動先に残る）。同じ引数で繰り返しても結果は変わらないので idempotent とする
+- ツールの説明文には、uids と uidvalidity は `search_emails` の結果を渡すこと、1回の上限、ゴミ箱への移動が禁止されていればそのことを書く
 
 **save_draft の詳細**
 
@@ -384,7 +400,7 @@ return [
                 'id' => 'claude', 'secret_hash' => 'sha256:...',   // bin/generate-client-secret.php。null なら公開クライアント
                 'redirect_uris' => ['https://...'], 'name' => 'Claude',
             ]],
-            'folders'               => ['drafts' => null, 'sent' => null], // null = 特殊用途から自動検出
+            'folders'               => ['drafts' => null, 'sent' => null, 'trash' => null], // null = 特殊用途（なければ名前）から自動検出。trash は move_email で拒否するゴミ箱（0.3）
         ],
         'allowed_ips'     => ['160.79.104.0/21', '153.61.208.0/20'], // Anthropicの送信元。ログイン画面以外に適用。空 = 制限なし（警告を出す）
         'allowed_origins' => [],
@@ -402,7 +418,7 @@ return [
         'allowed_folders'    => [],      // 空 = 全フォルダ
         'search_limit_max'   => 50,
         'body_max_chars'     => 20000,
-        'deny_move_to_trash' => true,
+        'deny_move_to_trash' => true,    // move_email でゴミ箱への移動を拒否する（0.3、「6. ツール仕様」）
     ],
     'runtime' => [
         'timezone'   => 'Asia/Tokyo',
@@ -422,7 +438,7 @@ return [
 - エラーはまとめて報告し、メッセージにはキー名だけを含めて値（パスワード等）は含めない
 - 起動を拒否したときの応答は `500`（`Server configuration error`）とし、詳細はサーバーのエラーログにだけ出す
 - 設定ファイルが公開ディレクトリ内にある、またはパーミッションが緩い場合は警告ログを出す
-- 確認用のCLI `php bin/check-config.php` で、設定を検証する。`--login <メールアドレス>` を付けると、パスワードを尋ねてIMAPにログインし、Draftsフォルダの検出も行う（パスワードは保存しない）
+- 確認用のCLI `php bin/check-config.php` で、設定を検証する。`--login <メールアドレス>` を付けると、パスワードを尋ねてIMAPにログインし、Draftsフォルダとゴミ箱（0.3）の検出も行う（パスワードは保存しない）
 
 ## 9. 非機能要件
 
@@ -507,6 +523,17 @@ return [
 - [x] `in_reply_to_uid` なしで `quote` に `none` 以外を指定すると拒否される
 - [x] 監査ログに引用の中身が残らない
 - [x] 保存した下書きを手元のメールソフトで開くと、引用が正しく表示され、そのまま送れる（実機で確かめる）（2026-11-20。XServer の本番で引用つきの下書きを作り、メールソフトで正しく表示されることを確かめた）
+
+**v0.3 の受け入れ基準（`move_email`）**
+
+- [ ] 初期状態では `tools/list` に現れず、名前を指定して呼んでも拒否される
+- [ ] 指定した UID だけが移り、存在しない UID は数えずに飛ばされる（`requested` と `moved`）
+- [ ] UIDVALIDITY が違うと、何も移さずにエラーになる
+- [ ] 存在しない移動先、移動元と同じフォルダ、`policy.allowed_folders` の外のフォルダは拒否される
+- [ ] `policy.deny_move_to_trash` が `true` のとき、`\Trash` のフォルダ、名前から推定したゴミ箱、`auth.oauth.folders.trash` に設定したフォルダのどれへの移動も拒否される
+- [ ] MOVE がないサーバーでも移動でき、UIDPLUS もないサーバーでは、移動元に他の `\Deleted` のメールがあると何も変えずに拒否される（他のメールは消えない）
+- [ ] Courier-IMAP と Dovecot の両方で結合テストが通る
+- [ ] 監査ログに UID の値、件名、本文が残らない
 
 ## 12. Claude Codeでの開発の進め方と未決事項
 

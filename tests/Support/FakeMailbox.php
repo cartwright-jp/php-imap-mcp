@@ -12,6 +12,7 @@ use Cartwright\ImapMcp\Mail\MessageDetail;
 use Cartwright\ImapMcp\Mail\MessageSummary;
 use Cartwright\ImapMcp\Mail\SearchCriteria;
 use Cartwright\ImapMcp\Mail\SearchResult;
+use Cartwright\ImapMcp\Mail\UidSet;
 
 /**
  * In-memory Mailbox for tool tests (Mail/ is swappable for a mock, SPEC.md 4).
@@ -98,6 +99,34 @@ final class FakeMailbox implements Mailbox
         $this->appended[] = compact('folder', 'message', 'messageId');
 
         return $this->nextUid;
+    }
+
+    /** @var list<array{folder: string, uidValidity: int, uids: list<int>, toFolder: string}> */
+    public array $moves = [];
+
+    public function move(string $folder, int $uidValidity, UidSet $uids, string $toFolder): int
+    {
+        $this->fail();
+        if ($uidValidity !== $this->folderValidity($folder)) {
+            throw MailException::uidValidityChanged($folder);
+        }
+        $this->folderValidity($toFolder);
+        $this->moves[] = [
+            'folder' => $folder,
+            'uidValidity' => $uidValidity,
+            'uids' => $uids->uids,
+            'toFolder' => $toFolder,
+        ];
+        $moved = 0;
+        foreach ($uids->uids as $uid) {
+            if (isset($this->summaries[$folder][$uid])) {
+                $this->summaries[$toFolder][$uid] = $this->summaries[$folder][$uid];
+                unset($this->summaries[$folder][$uid]);
+                $moved++;
+            }
+        }
+
+        return $moved;
     }
 
     public function close(): void

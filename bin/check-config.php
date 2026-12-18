@@ -127,6 +127,25 @@ if ($login === null) {
         if ($drafts === null) {
             $warnings[] = 'no Drafts folder found; set auth.oauth.folders.drafts in config.php';
         }
+        $names = array_map(static fn (FolderInfo $f): string => $f->name, $folders);
+        $detectedTrash = array_values(array_map(
+            static fn (FolderInfo $f): string => $f->name,
+            array_filter($folders, static fn (FolderInfo $f): bool => $f->specialUse === 'trash'),
+        ));
+        $trash = $detectedTrash;
+        if ($account->trashFolder !== null && !in_array($account->trashFolder, $trash, true)) {
+            $trash[] = $account->trashFolder;
+        }
+        printf("  - Trash: %s\n", $trash === [] ? 'NOT FOUND' : implode(', ', $trash));
+        if ($account->trashFolder !== null && !in_array($account->trashFolder, $names, true)) {
+            $warnings[] = 'auth.oauth.folders.trash names a folder that does not exist on the mail server';
+        }
+        $trashUnprotected = $config->tools->isEnabled('move_email') && $config->policy->denyMoveToTrash
+            && $trash === [];
+        if ($trashUnprotected) {
+            $warnings[] = 'move_email is on but no trash folder was found, so policy.deny_move_to_trash protects '
+                . 'nothing; set auth.oauth.folders.trash in config.php';
+        }
         if (!$oauth->isEmailAllowed($login)) {
             $warnings[] = 'this address is not in auth.oauth.allowed_email_domains, so it cannot sign in';
         }
