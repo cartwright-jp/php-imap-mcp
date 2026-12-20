@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- `save_draft` can save HTML drafts with attachments. `html_body` adds an HTML version (the required `body` stays as the plain-text alternative; a `quote: "full"` quote goes into the text only), and `attachment_ids` attaches files uploaded with the new `stage_attachment` tool. The response gains `html` and `attachments`.
+- `stage_attachment` (off by default, `tools.stage_attachment`): uploads a file as base64, in several pieces if the client limits how much one call can carry. Files wait in `runtime.storage_dir/attachments`, belong to the account that uploaded them, and are deleted once a draft uses them or after an hour unused. Limits: 10 MB per file, 20 pending uploads per account.
+- `get_email` `format: "html"` returns the HTML part as it is (`body_format: "html"`), for reusing an email's layout or signature in a new draft.
+
 ## [0.2.0] - 2026-11-20
 
 ### Added

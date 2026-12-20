@@ -9,11 +9,13 @@ use Cartwright\ImapMcp\Mail\Address;
 use Cartwright\ImapMcp\Mail\FolderInfo;
 use Cartwright\ImapMcp\Mail\MailException;
 use Cartwright\ImapMcp\Mail\MessageDetail;
+use Cartwright\ImapMcp\Mail\StagedAttachments;
 use Cartwright\ImapMcp\Mail\Mime\DraftBuilder;
 use Cartwright\ImapMcp\Mail\Mime\HeaderBlock;
 use Cartwright\ImapMcp\Policy\MailPolicy;
 use Cartwright\ImapMcp\Tests\Support\FakeMailbox;
 use Cartwright\ImapMcp\Tests\Support\MailFixtures;
+use Cartwright\ImapMcp\Tests\Support\TempDirectory;
 use Cartwright\ImapMcp\Tools\Arguments;
 use Cartwright\ImapMcp\Tools\InvalidToolArguments;
 use Cartwright\ImapMcp\Tools\MailOutput;
@@ -29,6 +31,7 @@ use PHPUnit\Framework\TestCase;
 #[CoversClass(DraftBuilder::class)]
 #[CoversClass(MailOutput::class)]
 #[CoversClass(ToolResult::class)]
+#[CoversClass(StagedAttachments::class)]
 final class SaveDraftToolTest extends TestCase
 {
     private FakeMailbox $mailbox;
@@ -400,6 +403,82 @@ final class SaveDraftToolTest extends TestCase
         self::assertStringNotContainsString('秘密', serialize($audit));
     }
 
+    public function testHtmlBodyAndStagedAttachments(): void
+    {
+        $dir = new TempDirectory();
+        try {
+            $store = new StagedAttachments($dir->path . '/attachments');
+            $pdf = "%PDF-1.4\n" . random_bytes(500);
+            $b64 = base64_encode($pdf);
+            $up = $store->stage('test@example.com', null, 'Pay Stub.pdf', 'application/pdf', substr($b64, 0, 400));
+            $store->stage('test@example.com', $up->uploadId, 'Pay Stub.pdf', 'application/pdf', substr($b64, 400));
+
+            $out = $this->structured($this->tool(null, null, $store)->call([
+                'to' => ['matt@example.com'],
+                'subject' => 'Pay Stub 12-25-26',
+                'body' => "Matt,\n\nHere is your Pay Stub.",
+                'html_body' => '<p>Matt,</p><p>Here is your Pay Stub.</p>',
+                'attachment_ids' => [$up->uploadId],
+            ]));
+
+            self::assertTrue($out['html']);
+            self::assertSame(
+                [['filename' => 'Pay Stub.pdf', 'content_type' => 'application/pdf', 'size' => strlen($pdf)]],
+                $out['attachments'],
+            );
+            $message = $this->mailbox->appended[0]['message'];
+            self::assertStringContainsString('Content-Type: multipart/mixed', $message);
+            self::assertStringContainsString('Content-Type: text/html; charset=utf-8', $message);
+            self::assertStringContainsString('filename="Pay Stub.pdf"', $message);
+            // The upload is used up once the draft is saved.
+            self::assertSame([], $dir->glob('attachments/*'));
+        } finally {
+            $dir->remove();
+        }
+    }
+
+    public function testAttachmentProblemsAreReported(): void
+    {
+        $dir = new TempDirectory();
+        try {
+            $store = new StagedAttachments($dir->path . '/attachments');
+            $mine = $store->stage('other@example.com', null, 'x.pdf', 'application/pdf', 'QUJD');
+            $result = $this->tool(null, null, $store)->call([
+                'to' => ['a@example.com'],
+                'body' => 'x',
+                'attachment_ids' => [$mine->uploadId],
+            ]);
+            self::assertTrue($result->isError);
+            self::assertStringContainsString('No staged attachment', $result->text);
+            self::assertSame([], $this->mailbox->appended, 'nothing is saved');
+            self::assertCount(2, $dir->glob('attachments/*'), "another account's upload is left alone");
+        } finally {
+            $dir->remove();
+        }
+
+        $this->expectException(InvalidToolArguments::class);
+        $this->expectExceptionMessage('stage_attachment');
+        $this->tool()->call([
+            'to' => ['a@example.com'],
+            'body' => 'x',
+            'attachment_ids' => ['0123456789abcdef0123456789abcdef'],
+        ]);
+    }
+
+    public function testAuditRecordsHtmlSizeAndAttachmentCountOnlyWhenUsed(): void
+    {
+        $audit = $this->tool()->auditArguments([
+            'to' => ['a@example.com'],
+            'body' => 'x',
+            'html_body' => '<p>秘密</p>',
+            'attachment_ids' => ['a', 'b'],
+        ]);
+
+        self::assertSame(9, $audit['html_chars']);
+        self::assertSame(2, $audit['attachments']);
+        self::assertStringNotContainsString('秘密', (string) json_encode($audit, JSON_UNESCAPED_UNICODE));
+    }
+
     public function testDefinitionSaysNothingIsSent(): void
     {
         $definition = $this->tool()->definition();
@@ -410,13 +489,17 @@ final class SaveDraftToolTest extends TestCase
         self::assertArrayNotHasKey('bcc', $definition['inputSchema']['properties']);
     }
 
-    private function tool(?string $draftsFolder = null, ?MailPolicy $policy = null): SaveDraftTool
-    {
+    private function tool(
+        ?string $draftsFolder = null,
+        ?MailPolicy $policy = null,
+        ?StagedAttachments $attachments = null,
+    ): SaveDraftTool {
         return new SaveDraftTool(
             $this->mailbox,
             new Account('default', 'test@example.com', 'x', 'imap.example.com', 993, 'ssl', '山田 太郎', $draftsFolder),
             $policy ?? new MailPolicy(),
             new DateTimeZone('Asia/Tokyo'),
+            $attachments,
         );
     }
 

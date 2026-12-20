@@ -76,28 +76,31 @@ final class BodyPart
     }
 
     /**
-     * The parts that make up the readable body: for multipart/alternative the plain part (else HTML),
-     * and every inline text part of mixed/related containers, in order.
+     * The parts that make up the readable body: for multipart/alternative the plain part (else HTML; with
+     * $preferHtml the HTML part, else plain), and every inline text part of mixed/related containers, in order.
      *
      * @return list<BodyPart>
      */
-    public function textParts(): array
+    public function textParts(bool $preferHtml = false): array
     {
         if (!$this->isMultipart()) {
             return $this->isAttachment() ? [] : [$this];
         }
+        $want = $preferHtml ? 'html' : 'plain';
         if ($this->subtype === 'alternative') {
             $best = null;
             foreach ($this->children as $child) {
-                $parts = $child->textParts();
+                $parts = $child->textParts($preferHtml);
                 if ($parts === []) {
                     continue;
                 }
-                $plain = count($parts) === 1 && $parts[0]->subtype === 'plain';
-                if ($best === null || $plain) {
+                $match = $preferHtml
+                    ? in_array($want, array_map(static fn (BodyPart $p): string => $p->subtype, $parts), true)
+                    : count($parts) === 1 && $parts[0]->subtype === $want;
+                if ($best === null || $match) {
                     $best = $parts;
                 }
-                if ($plain) {
+                if ($match) {
                     break;
                 }
             }
@@ -106,7 +109,7 @@ final class BodyPart
         }
         $parts = [];
         foreach ($this->children as $child) {
-            array_push($parts, ...$child->textParts());
+            array_push($parts, ...$child->textParts($preferHtml));
         }
 
         return $parts;

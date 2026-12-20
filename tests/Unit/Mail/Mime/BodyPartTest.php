@@ -48,6 +48,18 @@ final class BodyPartTest extends TestCase
         self::assertSame('meeting notes.txt', $attachments[1]->filename());
     }
 
+    public function testHtmlIsPreferredOnRequest(): void
+    {
+        $root = $this->structure(self::ATTACHMENT);
+
+        $html = $root->textParts(true);
+        self::assertSame(['1.2'], array_map(static fn (BodyPart $p): string => $p->section, $html));
+        self::assertSame('text/html', $html[0]->mimeType());
+        // A plain-only message still returns its text.
+        $plain = $this->structure('("text" "plain" ("charset" "UTF-8") NIL NIL "7bit" 10 1 NIL NIL NIL)');
+        self::assertSame('TEXT', $plain->textParts(true)[0]->section);
+    }
+
     public function testSinglePartUsesTheTextSection(): void
     {
         $root = $this->structure('("text" "plain" ("charset" "ISO-2022-JP") NIL NIL "7bit" 508 15 NIL NIL NIL)');

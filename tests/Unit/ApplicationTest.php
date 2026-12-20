@@ -118,6 +118,24 @@ final class ApplicationTest extends TestCase
         self::assertSame(403, $response->status);
     }
 
+    public function testStageAttachmentIsListedOnlyWhenEnabled(): void
+    {
+        $app = $this->app(TestConfig::config(['tools' => ['stage_attachment' => true]], $this->dir->path . '/var'));
+        $list = $this->decode($app->handle($this->modern('tools/list', [])));
+        self::assertSame(
+            ['list_folders', 'search_emails', 'get_email', 'save_draft', 'stage_attachment'],
+            array_column($list['result']['tools'], 'name'),
+        );
+
+        $call = $this->decode($app->handle($this->toolCall('stage_attachment', [
+            'filename' => 'a.pdf',
+            'content_type' => 'application/pdf',
+            'content' => base64_encode('%PDF'),
+        ])));
+        self::assertSame(4, $call['result']['structuredContent']['bytes']);
+        self::assertCount(1, $this->dir->glob('var/attachments/*.b64'));
+    }
+
     public function testDisabledToolIsNotListedAndCannotBeCalled(): void
     {
         $app = $this->app(TestConfig::config(['tools' => ['search_emails' => false]]));

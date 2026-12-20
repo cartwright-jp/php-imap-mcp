@@ -16,7 +16,10 @@ use DateTimeZone;
  */
 final class GetEmailTool implements Tool
 {
-    private const ARGUMENTS = ['folder', 'uid', 'uidvalidity', 'max_chars', 'mark_as_read'];
+    private const ARGUMENTS = ['folder', 'uid', 'uidvalidity', 'max_chars', 'mark_as_read', 'format'];
+    public const FORMAT_TEXT = 'text';
+    public const FORMAT_HTML = 'html';
+    private const FORMATS = [self::FORMAT_TEXT, self::FORMAT_HTML];
     private const MAX_UID = 4_294_967_295;
 
     public function __construct(
@@ -39,6 +42,8 @@ final class GetEmailTool implements Tool
             'title' => 'Read an email',
             'description' => 'Returns one email: headers, the body as plain text (HTML-only emails are converted), '
                 . 'attachment names, types and sizes (not their contents), and Message-ID / In-Reply-To for replies. '
+                . 'With format "html" the body is the email\'s HTML part as it is (for example to reuse its layout '
+                . 'or signature in a new draft); emails without one return text. '
                 . 'Identify the email by folder and uid from search_emails; pass its uidvalidity too so a changed '
                 . 'folder is detected. ' . MailOutput::UNTRUSTED_NOTE,
             'inputSchema' => [
@@ -60,6 +65,12 @@ final class GetEmailTool implements Tool
                         'description' => 'Cut the body after this many characters',
                     ],
                     'mark_as_read' => ['type' => 'boolean', 'default' => false],
+                    'format' => [
+                        'type' => 'string',
+                        'enum' => self::FORMATS,
+                        'default' => self::FORMAT_TEXT,
+                        'description' => '"text" (default) or "html": the HTML part unconverted',
+                    ],
                 ],
                 'required' => ['uid'],
                 'additionalProperties' => false,
@@ -84,7 +95,11 @@ final class GetEmailTool implements Tool
                     'body' => ['type' => 'string'],
                     'body_format' => [
                         'type' => 'string',
-                        'enum' => [MessageDetail::FORMAT_TEXT, MessageDetail::FORMAT_HTML],
+                        'enum' => [
+                            MessageDetail::FORMAT_TEXT,
+                            MessageDetail::FORMAT_HTML,
+                            MessageDetail::FORMAT_HTML_SOURCE,
+                        ],
                     ],
                     'body_truncated' => ['type' => 'boolean'],
                     'attachments' => [
@@ -118,12 +133,23 @@ final class GetEmailTool implements Tool
         $uidValidity = $args->int('uidvalidity', null, 1, self::MAX_UID);
         $maxChars = (int) $args->int('max_chars', $this->policy->bodyMaxChars, 1, $this->policy->bodyMaxChars);
         $markAsRead = $args->bool('mark_as_read', false);
+        $format = $args->string('format', 10, self::FORMAT_TEXT);
+        if (!in_array($format, self::FORMATS, true)) {
+            throw new InvalidToolArguments("'format' must be one of: " . implode(', ', self::FORMATS));
+        }
 
         if (!$this->policy->isFolderAllowed($folder)) {
             return ToolResult::error(sprintf("Folder '%s' is not allowed by the server policy.", $folder));
         }
         try {
-            $message = $this->mailbox->message($folder, $uid, $maxChars, $markAsRead, $uidValidity);
+            $message = $this->mailbox->message(
+                $folder,
+                $uid,
+                $maxChars,
+                $markAsRead,
+                $uidValidity,
+                $format === self::FORMAT_HTML,
+            );
         } catch (MailException $e) {
             return ToolResult::error($e->getMessage());
         }
@@ -165,12 +191,18 @@ final class GetEmailTool implements Tool
 
     public function auditArguments(array $arguments): array
     {
-        return [
+        $audit = [
             'folder' => is_string($arguments['folder'] ?? null)
                 ? mb_substr($arguments['folder'], 0, 100, 'UTF-8')
                 : null,
             'uid' => is_int($arguments['uid'] ?? null) ? $arguments['uid'] : null,
             'mark_as_read' => is_bool($arguments['mark_as_read'] ?? null) ? $arguments['mark_as_read'] : null,
         ];
+        // Only when given, so audit lines of calls without it stay as they were.
+        if (in_array($arguments['format'] ?? null, self::FORMATS, true)) {
+            $audit['format'] = $arguments['format'];
+        }
+
+        return $audit;
     }
 }

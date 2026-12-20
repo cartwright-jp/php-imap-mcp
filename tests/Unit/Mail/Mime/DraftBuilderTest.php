@@ -55,6 +55,37 @@ final class DraftBuilderTest extends TestCase
         self::assertSame(1, preg_match('/^[\x20-\x7E\r\n\t]*$/', $head));
     }
 
+    public function testHtmlAlternativeAndAttachment(): void
+    {
+        $pdf = "%PDF-1.4\n" . random_bytes(300);
+        $draft = DraftBuilder::build(
+            new Account('default', 'test@example.com', 'x', 'imap.example.com', 993, 'ssl'),
+            [Address::create('Matt <matt@example.com>')],
+            [],
+            'Pay Stub 12-25-26',
+            "Matt,\n\nHere is your Pay Stub.",
+            null,
+            [],
+            new DateTimeImmutable('2026-12-25T09:00:00-05:00'),
+            '<p>Matt,</p><p>Here is your <b>Pay Stub</b>.</p>',
+            [['filename' => 'Pay Stub 26-12-25.pdf', 'content_type' => 'application/pdf', 'data' => $pdf]],
+        );
+
+        $message = $draft->message;
+        [$head] = explode("\r\n\r\n", $message, 2);
+        $headers = new HeaderBlock($head . "\r\n");
+        self::assertStringStartsWith('multipart/mixed', (string) $headers->raw('Content-Type'));
+        self::assertStringContainsString('Content-Type: multipart/alternative', $message);
+        self::assertStringContainsString('Content-Type: text/plain; charset=utf-8', $message);
+        self::assertStringContainsString('Content-Type: text/html; charset=utf-8', $message);
+        self::assertStringContainsString('Content-Type: application/pdf; name="Pay Stub 26-12-25.pdf"', $message);
+        self::assertStringContainsString('filename="Pay Stub 26-12-25.pdf"', $message);
+        // The attachment survives the round trip byte for byte.
+        self::assertSame(1, preg_match('/filename="Pay Stub 26-12-25.pdf"\r\n\r\n(.*?)\r\n--/s', $message, $m));
+        self::assertSame($pdf, base64_decode(str_replace("\r\n", '', $m[1]), true));
+        self::assertSame(0, preg_match("/(?<!\r)\n/", $message));
+    }
+
     public function testNewDraftHasNoThreadingHeaders(): void
     {
         $draft = DraftBuilder::build(

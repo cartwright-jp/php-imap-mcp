@@ -43,8 +43,16 @@ interface Mailbox
      * The message, with the readable body cut at $maxChars, or null when the UID does not exist.
      *
      * @param int|null $uidValidity when given and the folder's current value differs, throws UidValidityChanged
+     * @param bool $html return the HTML part as it is (when there is one) instead of the text
      */
-    public function message(string $folder, int $uid, int $maxChars, bool $markSeen, ?int $uidValidity): ?MessageDetail;
+    public function message(
+        string $folder,
+        int $uid,
+        int $maxChars,
+        bool $markSeen,
+        ?int $uidValidity,
+        bool $html = false,
+    ): ?MessageDetail;
 
     /**
      * Saves a message to the folder with the \Draft and \Seen flags (IMAP APPEND). Never sends anything.

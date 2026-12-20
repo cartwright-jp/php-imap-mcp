@@ -18,8 +18,9 @@ A remote [MCP](https://modelcontextprotocol.io/) server in plain PHP that lets C
 | --- | --- |
 | `list_folders` | Folders with their special use (inbox, sent, drafts…), total and unread counts |
 | `search_emails` | Searches one folder by sender, recipient, subject, text, date or unread state; newest first, with a short preview |
-| `get_email` | One message: headers, the body as text (HTML converted), attachment names and sizes (not their contents). Does not mark it as read unless asked |
-| `save_draft` | Saves a plain-text draft to the Drafts folder. For a reply, sets `In-Reply-To` and `References` so it stays in the thread, and with `quote: "full"` quotes the original below the body |
+| `get_email` | One message: headers, the body as text (HTML converted, or the HTML itself with `format: "html"`), attachment names and sizes (not their contents). Does not mark it as read unless asked |
+| `save_draft` | Saves a draft to the Drafts folder: plain text, or with `html_body` an HTML version too, and with `attachment_ids` files uploaded by `stage_attachment`. For a reply, sets `In-Reply-To` and `References` so it stays in the thread, and with `quote: "full"` quotes the original below the body |
+| `stage_attachment` | Off by default. Uploads a file (in base64 pieces if needed) for `save_draft` to attach; unused uploads are deleted after an hour |
 
 Each tool can be turned off in the configuration, and `policy.allowed_folders` limits which folders can be read.
 

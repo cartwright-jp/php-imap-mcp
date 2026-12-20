@@ -17,7 +17,7 @@ final class RuntimeSettings
         public readonly DateTimeZone $timezone,
         public readonly int $imapTimeoutSec,
         public readonly int $requestBudgetSec,
-        /** Holds logs/ (audit log) and lockout/; must be outside public_html. */
+        /** Holds logs/ (audit log), lockout/, oauth/ and attachments/; must be outside public_html. */
         public readonly string $storageDir,
         public readonly string $logLevel,
     ) {
@@ -39,5 +39,13 @@ final class RuntimeSettings
     public function oauthDir(): string
     {
         return $this->storageDir . '/oauth';
+    }
+
+    /**
+     * Files staged with stage_attachment until a draft uses them (SPEC.md 6).
+     */
+    public function attachmentsDir(): string
+    {
+        return $this->storageDir . '/attachments';
     }
 }

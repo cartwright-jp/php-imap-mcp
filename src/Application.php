@@ -27,12 +27,14 @@ use Cartwright\ImapMcp\Log\JsonLinesAuditLogger;
 use Cartwright\ImapMcp\Mail\Deadline;
 use Cartwright\ImapMcp\Mail\Imap\ImapMailbox;
 use Cartwright\ImapMcp\Mail\Mailbox;
+use Cartwright\ImapMcp\Mail\StagedAttachments;
 use Cartwright\ImapMcp\Mcp\ErrorCode;
 use Cartwright\ImapMcp\Mcp\Server;
 use Cartwright\ImapMcp\Tools\GetEmailTool;
 use Cartwright\ImapMcp\Tools\ListFoldersTool;
 use Cartwright\ImapMcp\Tools\SaveDraftTool;
 use Cartwright\ImapMcp\Tools\SearchEmailsTool;
+use Cartwright\ImapMcp\Tools\StageAttachmentTool;
 use Cartwright\ImapMcp\Tools\Tool;
 use Cartwright\ImapMcp\Tools\ToolRegistry;
 use Closure;
@@ -217,13 +219,22 @@ final class Application
     {
         $policy = $this->config->policy;
         $timezone = $this->config->runtime->timezone;
+        // save_draft takes attachment_ids only when stage_attachment is enabled.
+        $staged = $this->config->tools->isEnabled('stage_attachment')
+            ? new StagedAttachments($this->config->runtime->attachmentsDir())
+            : null;
 
-        return [
+        $tools = [
             new ListFoldersTool($mailbox, $policy),
             new SearchEmailsTool($mailbox, $policy, $timezone, $deadline),
             new GetEmailTool($mailbox, $policy, $timezone),
-            new SaveDraftTool($mailbox, $account, $policy, $timezone),
+            new SaveDraftTool($mailbox, $account, $policy, $timezone, $staged),
         ];
+        if ($staged !== null) {
+            $tools[] = new StageAttachmentTool($staged, $account, $timezone);
+        }
+
+        return $tools;
     }
 
     private static function internalError(string $message): Response

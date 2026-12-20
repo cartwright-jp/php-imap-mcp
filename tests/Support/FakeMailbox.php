@@ -33,7 +33,7 @@ final class FakeMailbox implements Mailbox
     public ?int $summaryLimit = null;
     public ?MailException $failWith = null;
     public bool $closed = false;
-    /** @var list<array{folder: string, uid: int, maxChars: int, markSeen: bool, uidValidity: ?int}> */
+    /** @var list<array{folder: string, uid: int, maxChars: int, markSeen: bool, uidValidity: ?int, html: bool}> */
     public array $messageCalls = [];
 
     public function checkLogin(): void
@@ -75,10 +75,16 @@ final class FakeMailbox implements Mailbox
         return $out;
     }
 
-    public function message(string $folder, int $uid, int $maxChars, bool $markSeen, ?int $uidValidity): ?MessageDetail
-    {
+    public function message(
+        string $folder,
+        int $uid,
+        int $maxChars,
+        bool $markSeen,
+        ?int $uidValidity,
+        bool $html = false,
+    ): ?MessageDetail {
         $this->fail();
-        $this->messageCalls[] = compact('folder', 'uid', 'maxChars', 'markSeen', 'uidValidity');
+        $this->messageCalls[] = compact('folder', 'uid', 'maxChars', 'markSeen', 'uidValidity', 'html');
         if ($uidValidity !== null && $uidValidity !== $this->folderValidity($folder)) {
             throw MailException::uidValidityChanged($folder);
         }

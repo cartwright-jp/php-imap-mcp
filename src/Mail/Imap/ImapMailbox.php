@@ -232,8 +232,14 @@ final class ImapMailbox implements Mailbox
         return $summaries;
     }
 
-    public function message(string $folder, int $uid, int $maxChars, bool $markSeen, ?int $uidValidity): ?MessageDetail
-    {
+    public function message(
+        string $folder,
+        int $uid,
+        int $maxChars,
+        bool $markSeen,
+        ?int $uidValidity,
+        bool $html = false,
+    ): ?MessageDetail {
         $current = $this->open($folder, $markSeen);
         if ($uidValidity !== null && $uidValidity !== $current) {
             throw MailException::uidValidityChanged($folder);
@@ -251,17 +257,17 @@ final class ImapMailbox implements Mailbox
         $length = 0;
         $truncated = false;
         $format = MessageDetail::FORMAT_TEXT;
-        foreach ($structure->textParts() as $part) {
+        foreach ($structure->textParts($html) as $part) {
             if ($length >= $maxChars) {
                 $truncated = true;
                 break;
             }
             // Generous byte budget: quoted-printable UTF-8 uses 9 bytes per character, HTML adds markup.
             $budget = min(self::MAX_PART_BYTES, ($maxChars - $length) * ($part->subtype === 'html' ? 40 : 12) + 4096);
-            $text = $this->partText($uid, $part, $budget, $cut);
+            $text = $this->partText($uid, $part, $budget, $cut, $html);
             $truncated = $truncated || $cut === true;
             if ($part->subtype === 'html') {
-                $format = MessageDetail::FORMAT_HTML;
+                $format = $html ? MessageDetail::FORMAT_HTML_SOURCE : MessageDetail::FORMAT_HTML;
             }
             if (trim($text) !== '') {
                 $texts[] = $text;
@@ -470,12 +476,18 @@ final class ImapMailbox implements Mailbox
     }
 
     /**
-     * Decoded UTF-8 text of one part, fetching at most $maxBytes of it.
+     * Decoded UTF-8 text of one part, fetching at most $maxBytes of it. HTML is converted to text unless
+     * $keepHtml is true.
      *
      * @param-out bool $cut whether the part was longer than $maxBytes
      */
-    private function partText(int $uid, BodyPart $part, int $maxBytes, ?bool &$cut = null): string
-    {
+    private function partText(
+        int $uid,
+        BodyPart $part,
+        int $maxBytes,
+        ?bool &$cut = null,
+        bool $keepHtml = false,
+    ): string {
         $items = sprintf('(UID BODY.PEEK[%s]<0.%d>)', $part->section, $maxBytes);
         $data = $this->fetch((string) $uid, $items)[$uid] ?? [];
         $raw = self::bodyItem($data) ?? '';
@@ -483,8 +495,9 @@ final class ImapMailbox implements Mailbox
         $decoded = TransferDecoder::decode($raw, $part->encoding, $cut);
         if ($part->subtype === 'html') {
             $charset = $part->charset() ?? HtmlToText::declaredCharset($decoded);
+            $source = Charset::toUtf8($decoded, $charset);
 
-            return HtmlToText::convert(Charset::toUtf8($decoded, $charset));
+            return $keepHtml ? str_replace("\r\n", "\n", $source) : HtmlToText::convert($source);
         }
 
         return str_replace("\r\n", "\n", Charset::toUtf8($decoded, $part->charset()));

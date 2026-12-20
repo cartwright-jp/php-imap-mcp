@@ -249,9 +249,32 @@ final class MailToolsTest extends TestCase
             $out['attachments'],
         );
         self::assertSame(
-            ['folder' => 'INBOX', 'uid' => 7, 'maxChars' => 20000, 'markSeen' => false, 'uidValidity' => 100],
+            [
+                'folder' => 'INBOX',
+                'uid' => 7,
+                'maxChars' => 20000,
+                'markSeen' => false,
+                'uidValidity' => 100,
+                'html' => false,
+            ],
             $this->mailbox->messageCalls[0],
         );
+    }
+
+    public function testGetEmailCanReturnTheHtmlPart(): void
+    {
+        $this->mailbox->details['INBOX'][7] = MailFixtures::detail(7, '<p>Hi</p>');
+        $out = $this->structured($this->getEmail()->call(['uid' => 7, 'format' => 'html']));
+
+        self::assertTrue($this->mailbox->messageCalls[0]['html']);
+        self::assertStringContainsString('<p>Hi</p>', $out['body']);
+        self::assertSame(
+            ['folder' => null, 'uid' => 7, 'mark_as_read' => null, 'format' => 'html'],
+            $this->getEmail()->auditArguments(['uid' => 7, 'format' => 'html']),
+        );
+
+        $this->expectException(InvalidToolArguments::class);
+        $this->getEmail()->call(['uid' => 7, 'format' => 'pdf']);
     }
 
     public function testGetEmailPassesLimitsAndMarkAsRead(): void

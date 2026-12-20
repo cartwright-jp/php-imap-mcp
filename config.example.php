@@ -57,6 +57,7 @@ return [
         'save_draft' => true,
         'set_flags' => false,
         'move_email' => false,
+        'stage_attachment' => false, // uploads files for save_draft's attachment_ids (kept in storage_dir/attachments)
     ],
     'policy' => [
         'allowed_folders' => [],

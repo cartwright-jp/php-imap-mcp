@@ -10,6 +10,8 @@ final class MessageDetail
 {
     public const FORMAT_TEXT = 'text';
     public const FORMAT_HTML = 'html_converted';
+    /** get_email with format "html": the HTML part as it is (charset converted to UTF-8). */
+    public const FORMAT_HTML_SOURCE = 'html';
 
     /**
      * @param list<Address> $from
