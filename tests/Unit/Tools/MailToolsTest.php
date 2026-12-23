@@ -195,6 +195,11 @@ final class MailToolsTest extends TestCase
         yield 'empty folder' => [['folder' => ' '], "'folder' must not be empty"];
         yield 'unread_only as string' => [['unread_only' => 'yes'], "'unread_only' must be true or false"];
         yield 'garbage cursor' => [['cursor' => 'not-a-cursor'], "'cursor' is not valid"];
+        yield 'larger_than_kb negative' => [['larger_than_kb' => -1], "'larger_than_kb' must be an integer from 0"];
+        yield 'larger_than_kb over the maximum' => [['larger_than_kb' => 4_000_001], 'from 0 to 4000000'];
+        yield 'larger_than_kb fractional' => [['larger_than_kb' => 1.5], "'larger_than_kb'"];
+        yield 'larger_than_kb as string' => [['larger_than_kb' => '500'], "'larger_than_kb'"];
+        yield 'larger_than_kb as boolean' => [['larger_than_kb' => true], "'larger_than_kb'"];
     }
 
     /**
@@ -222,6 +227,84 @@ final class MailToolsTest extends TestCase
         $audit = $this->search()->auditArguments(['folder' => 'INBOX', 'from' => 'secret@example.com', 'limit' => 5]);
 
         self::assertSame(['folder' => 'INBOX', 'filters' => ['from'], 'limit' => 5], $audit);
+    }
+
+    public function testSearchLargerThanIsSentInBytesAndCombinedWithTheOtherConditions(): void
+    {
+        $this->mailbox->summaries['INBOX'][1] = MailFixtures::summary(1, '小', 'a', 2_000);
+        $this->mailbox->summaries['INBOX'][2] = MailFixtures::summary(2, '境目', 'b', 500 * 1024);
+        $this->mailbox->summaries['INBOX'][3] = MailFixtures::summary(3, '大', 'c', 500 * 1024 + 1);
+        $this->mailbox->summaries['INBOX'][4] = MailFixtures::summary(4, '特大', 'd', 9_000_000);
+
+        $out = $this->structured($this->search()->call(['larger_than_kb' => 500, 'subject' => '請求書']));
+
+        self::assertSame([4, 3], array_column($out['emails'], 'uid'), 'strictly larger than 500 KB only');
+        self::assertSame(2, $out['total']);
+        $criteria = $this->mailbox->lastCriteria;
+        self::assertNotNull($criteria);
+        self::assertSame(512_000, $criteria->largerThan);
+        self::assertSame('請求書', $criteria->subject, 'the other conditions are kept (AND)');
+    }
+
+    public function testSearchWithoutLargerThanDoesNotFilterBySize(): void
+    {
+        $this->addMessages(1, 3);
+
+        $this->structured($this->search()->call([]));
+
+        self::assertNull($this->mailbox->lastCriteria?->largerThan);
+    }
+
+    public function testSearchLargerThanAcceptsZeroAndTheMaximum(): void
+    {
+        $sent = function (int|float $kilobytes): ?int {
+            $this->structured($this->search()->call(['larger_than_kb' => $kilobytes]));
+
+            return $this->mailbox->lastCriteria?->largerThan;
+        };
+
+        self::assertSame(0, $sent(0));
+        self::assertSame(4_096_000_000, $sent(4_000_000.0), 'an integral float is accepted, like limit');
+    }
+
+    public function testCursorFromAnotherLargerThanIsRejected(): void
+    {
+        $this->addMessages(1, 5);
+        $page1 = $this->structured($this->search()->call(['limit' => 2, 'larger_than_kb' => 1]));
+        self::assertIsString($page1['next_cursor']);
+
+        $page2 = $this->structured(
+            $this->search()->call(['limit' => 2, 'larger_than_kb' => 1, 'cursor' => $page1['next_cursor']]),
+        );
+        self::assertSame([3, 2], array_column($page2['emails'], 'uid'));
+
+        $this->expectException(InvalidToolArguments::class);
+        $this->expectExceptionMessage('other arguments');
+
+        $this->search()->call(['limit' => 2, 'larger_than_kb' => 2, 'cursor' => $page1['next_cursor']]);
+    }
+
+    public function testSearchSchemaDeclaresLargerThan(): void
+    {
+        $property = $this->search()->definition()['inputSchema']['properties']['larger_than_kb'];
+
+        self::assertSame('integer', $property['type']);
+        self::assertSame(0, $property['minimum']);
+        self::assertSame(4_000_000, $property['maximum']);
+        self::assertStringContainsString('kilobytes', $property['description']);
+    }
+
+    public function testSearchAuditRecordsLargerThanByNameOnly(): void
+    {
+        $audit = $this->search()->auditArguments(
+            ['folder' => 'INBOX', 'larger_than_kb' => 98765, 'unread_only' => true],
+        );
+
+        self::assertSame(
+            ['folder' => 'INBOX', 'filters' => ['unread_only', 'larger_than_kb'], 'limit' => null],
+            $audit,
+        );
+        self::assertStringNotContainsString('98765', (string) json_encode($audit));
     }
 
     // ---- get_email ----

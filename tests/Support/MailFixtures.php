@@ -15,8 +15,12 @@ use DateTimeImmutable;
  */
 final class MailFixtures
 {
-    public static function summary(int $uid, string $subject = '件名', string $snippet = '本文の冒頭'): MessageSummary
-    {
+    public static function summary(
+        int $uid,
+        string $subject = '件名',
+        string $snippet = '本文の冒頭',
+        int $size = 1234,
+    ): MessageSummary {
         return new MessageSummary(
             $uid,
             new DateTimeImmutable('2026-11-09T01:15:00+00:00'),
@@ -26,7 +30,7 @@ final class MailFixtures
             false,
             false,
             $uid % 2 === 0,
-            1234,
+            $size,
             $snippet,
         );
     }

@@ -162,6 +162,9 @@ final class ImapMailbox implements Mailbox
         if ($criteria->unreadOnly) {
             $params[] = 'UNSEEN';
         }
+        if ($criteria->largerThan !== null) {
+            array_push($params, 'LARGER', (string) $criteria->largerThan);
+        }
         if ($params === []) {
             $params[] = 'ALL';
         }

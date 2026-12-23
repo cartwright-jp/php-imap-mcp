@@ -20,8 +20,11 @@ final class SearchEmailsTool implements Tool
     public const DEFAULT_LIMIT = 20;
     public const SNIPPET_CHARS = 200;
     private const TERM_MAX = 200;
+    /** 4000000 KB in bytes still fits the 32-bit IMAP number (SPEC.md 6). */
+    private const LARGER_MAX_KB = 4_000_000;
     private const ARGUMENTS = [
-        'folder', 'from', 'to', 'subject', 'text', 'since', 'before', 'unread_only', 'limit', 'cursor',
+        'folder', 'from', 'to', 'subject', 'text', 'since', 'before', 'unread_only', 'larger_than_kb', 'limit',
+        'cursor',
     ];
 
     public function __construct(
@@ -73,6 +76,13 @@ final class SearchEmailsTool implements Tool
                     'since' => $date('Received on or after this date (YYYY-MM-DD)'),
                     'before' => $date('Received before this date (YYYY-MM-DD)'),
                     'unread_only' => ['type' => 'boolean', 'default' => false],
+                    'larger_than_kb' => [
+                        'type' => 'integer',
+                        'minimum' => 0,
+                        'maximum' => self::LARGER_MAX_KB,
+                        'description' => 'Only emails larger than this many kilobytes (1 KB = 1024 bytes), '
+                            . 'to find what takes space in the mailbox',
+                    ],
                     'limit' => [
                         'type' => 'integer',
                         'minimum' => 1,
@@ -127,6 +137,7 @@ final class SearchEmailsTool implements Tool
     {
         $args = new Arguments($arguments, self::ARGUMENTS);
         $folder = $args->folder();
+        $largerKb = $args->int('larger_than_kb', null, 0, self::LARGER_MAX_KB);
         $criteria = new SearchCriteria(
             $args->string('from', self::TERM_MAX),
             $args->string('to', self::TERM_MAX),
@@ -135,6 +146,7 @@ final class SearchEmailsTool implements Tool
             $args->date('since'),
             $args->date('before'),
             $args->bool('unread_only', false),
+            $largerKb === null ? null : $largerKb * 1024,
         );
         $limit = (int) $args->int('limit', $this->defaultLimit(), 1, $this->policy->searchLimitMax);
         $cursor = $args->string('cursor', 200);
@@ -191,7 +203,8 @@ final class SearchEmailsTool implements Tool
     {
         // Search terms can be personal; record which filters were used, not their values.
         $used = [];
-        foreach (['from', 'to', 'subject', 'text', 'since', 'before', 'unread_only', 'cursor'] as $name) {
+        $filters = ['from', 'to', 'subject', 'text', 'since', 'before', 'unread_only', 'larger_than_kb', 'cursor'];
+        foreach ($filters as $name) {
             if (isset($arguments[$name])) {
                 $used[] = $name;
             }

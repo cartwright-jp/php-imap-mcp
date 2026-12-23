@@ -21,6 +21,8 @@ final class SearchCriteria
         /** Before this day. */
         public readonly ?DateTimeImmutable $before = null,
         public readonly bool $unreadOnly = false,
+        /** Only messages larger than this many bytes (IMAP SEARCH LARGER). */
+        public readonly ?int $largerThan = null,
     ) {
     }
 
@@ -38,6 +40,7 @@ final class SearchCriteria
             $this->since?->format('Y-m-d'),
             $this->before?->format('Y-m-d'),
             $this->unreadOnly,
+            $this->largerThan,
         ], JSON_THROW_ON_ERROR)), 0, 16);
     }
 }

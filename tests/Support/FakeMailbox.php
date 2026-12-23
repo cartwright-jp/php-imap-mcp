@@ -52,7 +52,12 @@ final class FakeMailbox implements Mailbox
     {
         $this->fail();
         $this->lastCriteria = $criteria;
-        $uids = array_keys($this->summaries[$folder] ?? []);
+        $summaries = $this->summaries[$folder] ?? [];
+        if ($criteria->largerThan !== null) {
+            $larger = $criteria->largerThan;
+            $summaries = array_filter($summaries, static fn (MessageSummary $m): bool => $m->size > $larger);
+        }
+        $uids = array_keys($summaries);
         sort($uids);
 
         return new SearchResult($this->folderValidity($folder), $uids);

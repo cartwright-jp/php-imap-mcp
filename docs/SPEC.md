@@ -212,7 +212,7 @@ MVPのツールは読み取り3つと下書き保存1つ。フラグ操作や移
 | ツール | 版 | 初期状態 | annotations | 主な引数 | 返すもの |
 | --- | --- | --- | --- | --- | --- |
 | `list_folders` | 0.1 | 有効 | readOnly | なし | フォルダ名（UTF-8に変換済み）、特殊用途（Sent/Drafts/Trash等）、総数、未読数 |
-| `search_emails` | 0.1 | 有効 | readOnly | folder（初期 INBOX）、from、to、subject、text、since、before、unread\_only、limit（初期20、上限50）、cursor | 新しい順の一覧（uid、日時、差出人、宛先、件名、既読、添付有無、本文冒頭200字）と next\_cursor。あわせて uidvalidity と一致件数 |
+| `search_emails` | 0.1 | 有効 | readOnly | folder（初期 INBOX）、from、to、subject、text、since、before、unread\_only、larger\_than\_kb（任意、0〜4000000、0.3）、limit（初期20、上限50）、cursor | 新しい順の一覧（uid、日時、差出人、宛先、件名、既読、添付有無、本文冒頭200字）と next\_cursor。あわせて uidvalidity と一致件数 |
 | `get_email` | 0.1 | 有効 | readOnly | folder、uid、uidvalidity（任意）、max\_chars（初期20000）、mark\_as\_read（初期 false） | ヘッダー、テキスト本文（HTMLのみの場合はテキスト化）、添付の名前・型・サイズ、Message-ID、In-Reply-To、References |
 | `save_draft` | 0.1 | 有効 | 書き込み（非破壊） | to、cc、subject、body（text）、in\_reply\_to\_uid（任意）、in\_reply\_to\_folder（初期 INBOX）、in\_reply\_to\_uidvalidity（任意）、quote（初期 none、0.2）、max\_quote\_chars（初期20000、0.2） | IMAP APPENDでDraftsフォルダに保存したuid。返信時はIn-Reply-ToとReferencesを自動で設定し、手元のメーラーで開いてそのまま送れる形にする。quote が full なら、返信元の本文をサーバーが引用する（0.2） |
 | `set_flags` | 0.3 | 無効 | 書き込み | folder、uids、seen、flagged | 更新件数 |
@@ -226,7 +226,19 @@ MVPのツールは読み取り3つと下書き保存1つ。フラグ操作や移
 - cursor は不透明な文字列で、検索条件に結びつける（別の条件で使うと `-32602`）。時間予算が尽きそうなときは、途中までの結果と cursor を返す
 - フォルダ名はUTF-8で受け渡す（IMAPの修正UTF-7との変換はサーバーが行う）。特殊用途は SPECIAL-USE のフラグで判定し、ないサーバーでは名前（Sent、送信済み、Drafts、下書き など）で推定する
 - `policy.allowed_folders` を設定した場合、`list_folders` にも許可したフォルダだけを出す
-- 監査ログに残す引数は、`search_emails` は使った条件の名前（検索語の値は残さない）、`get_email` は folder、uid、mark\_as\_read、`save_draft` は to、cc、subject、本文の文字数、in\_reply\_to\_uid、quote と引用の文字数（0.2、`quote_chars`。本文と引用の中身は残さない）
+- 監査ログに残す引数は、`search_emails` は使った条件の名前（検索語の値は残さない。`larger_than_kb` も名前だけで、値は残さない）、`get_email` は folder、uid、mark\_as\_read、`save_draft` は to、cc、subject、本文の文字数、in\_reply\_to\_uid、quote と引用の文字数（0.2、`quote_chars`。本文と引用の中身は残さない）
+
+**search_emails の larger\_than\_kb（v0.3）**
+
+指定した大きさより大きいメールだけに絞る。メールボックスの容量を何が使っているかを探すための条件。
+
+- 値は 0〜4000000 の整数（キロバイト。1キロバイトは1024バイト）。省略したら大きさで絞らない。範囲の外、整数でない値（文字列、`1.5` などの小数）は引数の誤りとして拒否する（`-32602`）。`20.0` のように整数と等しい数は、`limit` と同じく受け付ける
+- 上限の理由: IMAP の数値は32ビットの符号なし整数（最大 4294967295、RFC 3501）で、4000000 キロバイト（4096000000 バイト）はその範囲に収まる。実際のメールはこれよりずっと小さいので、絞り込みには困らない
+- サーバーは値に1024を掛けてバイトにし、IMAP の `SEARCH LARGER <バイト数>`（RFC 3501）で送る。大きさは RFC822.SIZE（結果の `size` と同じもの）で比べ、指定した大きさと等しいメールは含まない（より大きいものだけ）
+- ほかの条件（from、to、subject、text、since、before、unread\_only）と同時に指定したら、すべてを満たすメール（AND）だけを返す。並び順（新しい順）、`limit`、`cursor` は変わらない。cursor は `larger_than_kb` の値にも結びつける（別の値で使うと `-32602`）
+- 設定の項目は増やさない（読み取りの条件なので、`tools.search_emails` と `policy.allowed_folders` にそのまま従う）
+- ツールの説明文（引数の説明）には、キロバイト単位であること、それより大きいメールだけに絞ること、容量を使っているメールを探すためのものであることを書く
+- 入れないもの: 大きい順の並べ替え。IMAP の SORT 拡張（RFC 5256）に頼ることになり、今の新しい順と cursor の作りを変えるため。大きさは結果の各メールの `size` で確かめる
 
 **save_draft の詳細**
 
@@ -507,6 +519,15 @@ return [
 - [x] `in_reply_to_uid` なしで `quote` に `none` 以外を指定すると拒否される
 - [x] 監査ログに引用の中身が残らない
 - [x] 保存した下書きを手元のメールソフトで開くと、引用が正しく表示され、そのまま送れる（実機で確かめる）（2026-11-20。XServer の本番で引用つきの下書きを作り、メールソフトで正しく表示されることを確かめた）
+
+**v0.3 の受け入れ基準（`search_emails` の `larger_than_kb`）**
+
+- [ ] 指定したキロバイト数（×1024バイト）より大きいメールだけが返り、`size` がそれ以下のメールは返らない
+- [ ] ほかの条件（差出人、件名、日付など）と組み合わせると、すべてを満たすメールだけが返る
+- [ ] 負の数、4000000 を超える数、整数でない値は `-32602` で拒否される
+- [ ] cursor は `larger_than_kb` の値に結びつき、別の値で使うと拒否される
+- [ ] Courier-IMAP と Dovecot の両方で結合テストが通る
+- [ ] 監査ログには条件の名前 `larger_than_kb` だけが残り、値は残らない
 
 ## 12. Claude Codeでの開発の進め方と未決事項
 
