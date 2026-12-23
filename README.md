@@ -4,7 +4,7 @@ English | [日本語](README.ja.md)
 
 A remote [MCP](https://modelcontextprotocol.io/) server in plain PHP that lets Claude read, search and draft email in your own-domain mailbox over IMAP. Copy it to a shared hosting (rental server) account and it runs: no daemon, no extra server, no database.
 
-- **Read and draft, never send.** The AI can list folders, search, read messages and save drafts. It cannot send or delete mail. A person reviews every draft and sends it from their own mail app.
+- **Read and draft, never send.** The AI can list folders, search, read messages and save drafts, and, if you turn it on, move messages between folders. It cannot send or delete mail. A person reviews every draft and sends it from their own mail app.
 - **Sign in with the mail account.** Users sign in with their mail address and password on the server's login page (OAuth). No mail password is stored on the server.
 - **Built for shared hosting.** One IMAP connection per request, no session state. Works with Apache and `.htaccess`, PHP 8.1 or later, and no ext-imap.
 - **Japanese mail works.** ISO-2022-JP, Shift_JIS, HTML-only messages and Japanese folder names are handled correctly.
@@ -20,8 +20,11 @@ A remote [MCP](https://modelcontextprotocol.io/) server in plain PHP that lets C
 | `search_emails` | Searches one folder by sender, recipient, subject, text, date or unread state; newest first, with a short preview |
 | `get_email` | One message: headers, the body as text (HTML converted), attachment names and sizes (not their contents). Does not mark it as read unless asked |
 | `save_draft` | Saves a plain-text draft to the Drafts folder. For a reply, sets `In-Reply-To` and `References` so it stays in the thread, and with `quote: "full"` quotes the original below the body |
+| `move_email` | Off by default. Moves the listed messages (by UID, from a search) to another folder. Never to the trash folder while `policy.deny_move_to_trash` is on (the default) |
 
-Each tool can be turned off in the configuration, and `policy.allowed_folders` limits which folders can be read.
+Each tool can be turned off in the configuration, `move_email` has to be turned on, and `policy.allowed_folders` limits which folders can be read or moved to.
+
+Courier-IMAP (used by XServer) does not mark special folders. If your trash folder is not called Trash or another usual name, set `auth.oauth.folders.trash` so that `move_email` cannot move mail into it. `php bin/check-config.php --login you@example.com` shows which folders count as trash.
 
 Not supported, by design: sending mail, deleting mail, push notifications of new mail (IMAP IDLE needs a long-running process), protocols other than IMAP.
 
@@ -94,7 +97,7 @@ Read this before connecting a real mailbox. To report a vulnerability, see [SECU
 
 **Prompt injection.** Anyone who can send you an email can write instructions in it. The server marks email content as untrusted data and tells the AI not to follow it, but it cannot guarantee that the AI ignores it. What limits the damage:
 
-- The server cannot send or delete mail. A malicious email cannot make it forward your mail anywhere.
+- The server cannot send or delete mail. A malicious email cannot make it forward your mail anywhere. With `move_email` turned on, injected instructions could move messages to other folders (not to the trash, unless you allow it), so turn it on only if you want the AI to file mail.
 - Drafts are only drafts. Always check the recipients and the content before you send one.
 - Other connectors in the same conversation are not limited by this server. If Claude can also send messages or write to other services there, injected instructions could use those.
 
@@ -103,7 +106,7 @@ Read this before connecting a real mailbox. To report a vulnerability, see [SECU
 - Mail passwords are not stored on the server. They are sealed in tokens with the server's key (libsodium). An attacker needs both the key and a token to recover a password.
 - The login page accepts only the mail domains you list, and repeated failed logins lock out the IP address and the mail address for a while.
 - The MCP endpoint is limited to the allowed IP ranges and checks the `Origin` header. IMAP is always TLS with certificate verification.
-- The audit log records each tool call (time, account, tool, a summary of the arguments, result, duration). It never records passwords, tokens or message bodies. For drafts it records recipients, subject and body length (and, when quoting, the method and the quote length).
+- The audit log records each tool call (time, account, tool, a summary of the arguments, result, duration). It never records passwords, tokens or message bodies. For drafts it records recipients, subject and body length (and, when quoting, the method and the quote length). For moves it records the two folder names and how many messages were asked for and moved.
 - Sign-ins can be revoked one by one with `php bin/revoke-grant.php <grant>`, or all at once by replacing the key.
 
 ## Status

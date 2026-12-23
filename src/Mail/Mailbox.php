@@ -20,9 +20,12 @@ interface Mailbox
     public function checkLogin(): void;
 
     /**
+     * @param bool $counts false leaves out the message counts, which take one STATUS per folder: use it when only
+     *                     the names and the special use matter
+     *
      * @return list<FolderInfo>
      */
-    public function listFolders(): array;
+    public function listFolders(bool $counts = true): array;
 
     /**
      * Matching UIDs in ascending order, with the folder's UIDVALIDITY.
@@ -54,6 +57,16 @@ interface Mailbox
      * @return int|null the new UID, or null when the server does not tell
      */
     public function appendDraft(string $folder, string $message, string $messageId): ?int;
+
+    /**
+     * Moves exactly these messages to another folder (IMAP MOVE, or COPY and a UID EXPUNGE of only these UIDs).
+     * Refuses rather than expunge other messages that happen to be marked \Deleted.
+     *
+     * @return int how many of the UIDs existed and were moved
+     *
+     * @throws MailException also when $uidValidity is no longer the folder's (UIDs from an old search)
+     */
+    public function move(string $folder, int $uidValidity, UidSet $uids, string $toFolder): int;
 
     /**
      * Disconnects. Safe to call more than once and when never connected.

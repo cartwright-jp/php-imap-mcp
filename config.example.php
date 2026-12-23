@@ -38,7 +38,10 @@ return [
                     'name' => 'Claude',
                 ],
             ],
-            'folders' => ['drafts' => null, 'sent' => null], // null = detect from special-use flags
+            // null = detect from the special-use flags, or from the usual names when the server has none.
+            // Courier-IMAP (XServer) has no SPECIAL-USE: if your trash is not called Trash, set 'trash' so that
+            // policy.deny_move_to_trash also covers it (e.g. 'INBOX.Trash').
+            'folders' => ['drafts' => null, 'sent' => null, 'trash' => null],
         ],
         // The login page is not IP-restricted; this applies to the MCP, token and metadata endpoints.
         // claude.ai connects from Anthropic's outbound ranges: https://platform.claude.com/docs/en/api/ip-addresses
@@ -56,13 +59,13 @@ return [
         'get_email' => true,
         'save_draft' => true,
         'set_flags' => false,
-        'move_email' => false,
+        'move_email' => false, // moves listed emails between folders (SPEC.md 6); see policy.deny_move_to_trash
     ],
     'policy' => [
         'allowed_folders' => [],
         'search_limit_max' => 50,
         'body_max_chars' => 20000,
-        'deny_move_to_trash' => true,
+        'deny_move_to_trash' => true, // move_email refuses the trash folder (auth.oauth.folders.trash or detected)
     ],
     'runtime' => [
         'timezone' => 'Asia/Tokyo',

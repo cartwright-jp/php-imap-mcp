@@ -26,7 +26,7 @@ final class ConfigParser
     private const IMAP_KEYS = ['host', 'port', 'encryption'];
     /** Implicit TLS or STARTTLS only: plaintext IMAP is not supported (SPEC.md 7). */
     private const ENCRYPTIONS = ['ssl', 'starttls'];
-    private const FOLDER_KEYS = ['drafts', 'sent'];
+    private const FOLDER_KEYS = ['drafts', 'sent', 'trash'];
     private const AUTH_KEYS = ['oauth', 'allowed_ips', 'allowed_origins', 'lockout'];
     private const OAUTH_KEYS = [
         'resource', 'key', 'imap', 'allowed_email_domains', 'access_ttl_sec', 'refresh_ttl_days', 'clients', 'folders',
@@ -161,6 +161,7 @@ final class ConfigParser
         $this->checkKeys($folders, self::FOLDER_KEYS, $p . 'folders.');
         $drafts = $this->optionalString($folders, 'drafts', $p . 'folders.');
         $sent = $this->optionalString($folders, 'sent', $p . 'folders.');
+        $trash = $this->optionalString($folders, 'trash', $p . 'folders.');
 
         if (
             count($this->errors) > $errors || !is_string($resource) || !is_string($binaryKey) || !is_string($host)
@@ -184,6 +185,7 @@ final class ConfigParser
             $clients,
             $drafts,
             $sent,
+            $trash,
         );
     }
 

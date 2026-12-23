@@ -20,6 +20,7 @@ use Cartwright\ImapMcp\Mail\FolderInfo;
 use Cartwright\ImapMcp\Mail\Imap\ImapMailbox;
 use Cartwright\ImapMcp\Mail\MailException;
 use Cartwright\ImapMcp\Policy\ToolPolicy;
+use Cartwright\ImapMcp\Tools\SpecialFolders;
 
 if (PHP_SAPI !== 'cli') {
     exit(1);
@@ -126,6 +127,28 @@ if ($login === null) {
         printf("  - login OK, %d folders, Drafts: %s\n", count($folders), $drafts ?? 'NOT FOUND');
         if ($drafts === null) {
             $warnings[] = 'no Drafts folder found; set auth.oauth.folders.drafts in config.php';
+        }
+        $detectedTrash = array_values(array_map(
+            static fn (FolderInfo $f): string => $f->name,
+            array_filter($folders, static fn (FolderInfo $f): bool => $f->specialUse === 'trash'),
+        ));
+        $trash = $detectedTrash;
+        $configuredTrash = $account->trashFolder === null
+            ? null
+            : SpecialFolders::find($folders, $account->trashFolder);
+        $configuredName = $configuredTrash->name ?? $account->trashFolder;
+        if ($configuredName !== null && !in_array($configuredName, $trash, true)) {
+            $trash[] = $configuredName;
+        }
+        printf("  - Trash: %s\n", $trash === [] ? 'NOT FOUND' : implode(', ', $trash));
+        if ($account->trashFolder !== null && $configuredTrash === null) {
+            $warnings[] = 'auth.oauth.folders.trash names a folder that does not exist on the mail server';
+        }
+        $trashUnprotected = $config->tools->isEnabled('move_email') && $config->policy->denyMoveToTrash
+            && $trash === [];
+        if ($trashUnprotected) {
+            $warnings[] = 'move_email is on but no trash folder was found, so policy.deny_move_to_trash protects '
+                . 'nothing; set auth.oauth.folders.trash in config.php';
         }
         if (!$oauth->isEmailAllowed($login)) {
             $warnings[] = 'this address is not in auth.oauth.allowed_email_domains, so it cannot sign in';
