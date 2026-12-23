@@ -42,7 +42,7 @@ your-domain/mcp/   ── PHP, one request at a time ──▶  IMAP server (TLS
 ## Requirements
 
 - PHP 8.1 or later with the `iconv`, `json`, `mbstring`, `openssl` and `sodium` extensions
-- Apache with `.htaccess` and `mod_rewrite`, served over HTTPS
+- Apache with `.htaccess` and `mod_rewrite`, served over HTTPS (for IIS on Windows, see the community-maintained [IIS guide](docs/deploy-iis.md))
 - An IMAP server that accepts TLS (port 993, or STARTTLS)
 - SSH access and Composer to install it
 

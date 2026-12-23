@@ -68,8 +68,7 @@ final class Request
         $body = $body === false ? '' : $body;
         $tooLarge = strlen($body) > $maxBodyBytes;
         $remoteAddr = $_SERVER['REMOTE_ADDR'] ?? '';
-        $uri = $_SERVER['REQUEST_URI'] ?? '/';
-        $uri = is_string($uri) ? $uri : '/';
+        $uri = self::requestUri($_SERVER);
         $path = (string) (parse_url($uri, PHP_URL_PATH) ?? '/');
         $query = (string) (parse_url($uri, PHP_URL_QUERY) ?? '');
 
@@ -83,6 +82,25 @@ final class Request
             $query,
             self::isHttps($_SERVER),
         );
+    }
+
+    /**
+     * The URL as the client requested it (path and query string), before any rewrite to index.php. Apache sets
+     * REQUEST_URI, and IIS usually does too. UNENCODED_URL is IIS's own variable for the requested URL, used when a
+     * host leaves REQUEST_URI out. Never X-Original-URL or other request headers: any client can send those.
+     *
+     * @param array<mixed> $server $_SERVER
+     */
+    public static function requestUri(array $server): string
+    {
+        foreach (['REQUEST_URI', 'UNENCODED_URL'] as $key) {
+            $uri = $server[$key] ?? null;
+            if (is_string($uri) && $uri !== '') {
+                return $uri;
+            }
+        }
+
+        return '/';
     }
 
     /**

@@ -54,6 +54,7 @@ PHP 8.1以上の共用サーバーで、PHP拡張のimapに依存せず動くこ
 | 項目 | 前提 |
 | --- | --- |
 | サーバー | XServer レンタルサーバー（共用）。Apache＋PHP、`.htaccess` 利用可 |
+| IIS（コミュニティ保守、0.3） | Windows の IIS（URL Rewrite モジュール）＋PHP（FastCGI）でも動かせるようにする。`contrib/iis/web.config` と [deploy-iis.md](deploy-iis.md) はコミュニティが保守し、CI では試験しない（「10. 配布・インストール・OSS運営」） |
 | PHP | 8.1以上（開発は8.3で、CIは8.1〜8.4）。ext-imapは使わない（8.4で本体から削除済み）。必要な拡張は openssl、mbstring、iconv、json、sodium（OAuthのトークンの封） |
 | IMAP | `svXXXXX.xserver.jp:993`（SSL/TLS） |
 | SMTP | 使わない（送信は手元のメーラーで行う） |
@@ -131,6 +132,7 @@ php-imap-mcp/
 │   ├── Mail/               # IMAPの抽象化、MIMEと文字コードの変換
 │   ├── Log/                # 監査ログ（JSON Lines）
 │   └── Config/             # 設定の読み込みと検証
+├── contrib/iis/web.config  # IIS 用の public/.htaccess 相当（コミュニティ保守。index.php と一緒に公開ディレクトリへコピーする）
 ├── bin/                    # generate-key.php, generate-client-secret.php, revoke-grant.php, check-config.php
 ├── tests/                  # Unit/, Integration/, fixtures/（日本語メール）
 ├── docs/SPEC.md            # この仕様書
@@ -461,6 +463,17 @@ return [
 4. `php bin/check-config.php` で、IMAPへの接続を確認する
 5. `public/index.php` と `public/.htaccess` を `~/example.com/public_html/mcp/` に配置する。サイト直下の `.htaccess` に、認可サーバーのメタデータ（`/.well-known/oauth-authorization-server/mcp` など）を `mcp/index.php` へ渡す1行を足す
 6. claude.aiのカスタムコネクタにURLを登録し、詳細設定にクライアントIDとシークレットを入力する。接続するとログイン画面が開くので、メールアドレスとパスワードでログインする
+
+**IIS（Windows）での配置（コミュニティによる保守、v0.3）**
+
+Windows の共用サーバー（IIS と FastCGI の PHP）でも動かせるよう、`public/.htaccess` と同じ働きの `contrib/iis/web.config` と、英語の手順書 [deploy-iis.md](deploy-iis.md) を置く。メンテナーは IIS の環境を持たず、CI でも試験しないため、コミュニティによる保守とする。動かないときの報告と修正は issue とプルリクエストで受け付ける。
+
+- `public/` に `index.php` と `.htaccess` だけを置く方針は変えない。`web.config` は `contrib/iis/` に置き、配置のときに `public/index.php` と一緒に公開ディレクトリへコピーする
+- `web.config` は `.htaccess` の各設定に対応させる: すべてのパスを `index.php` に渡す（URL Rewrite モジュール。`/mcp/.well-known/...` のメタデータとスラッシュなしの `/mcp` を含む）、ディレクトリ一覧の禁止、`DirectoryIndex`、ログイン画面を除く接続元IPの制限（`.htaccess` と同じく任意で、コメントにしておく）。`Authorization` ヘッダーは IIS の FastCGI が `HTTP_AUTHORIZATION` として PHP に渡すため、設定は要らない。URL Rewrite モジュールがないと IIS はそのフォルダに 500 を返し、何も配信しない
+- IIS が 401 などの応答を自分のエラーページに置き換えないよう、`httpErrors existingResponse="PassThrough"` を設定する（IIS だけの設定）
+- サイト直下の `web.config` で、`/mcp` と `/.well-known/...`（認可サーバーのメタデータなど）を `mcp/index.php` に渡す。手順は deploy-iis.md に書く
+- リクエストのURLは `REQUEST_URI` から読み、ない場合は IIS の `UNENCODED_URL`（書き換え前のURL）を使う。クライアントが送れる `X-Original-URL` などのヘッダーは使わない
+- 設定項目は増やさない
 
 **OSS運営**
 

@@ -44,7 +44,7 @@ Claude（Web、デスクトップ、スマホ）
 ## 動作環境
 
 - PHP 8.1 以上と、`iconv`、`json`、`mbstring`、`openssl`、`sodium` の拡張
-- `.htaccess` と `mod_rewrite` が使える Apache。HTTPS で公開すること
+- `.htaccess` と `mod_rewrite` が使える Apache。HTTPS で公開すること（Windows の IIS については、コミュニティが保守する [IIS の手順書](docs/deploy-iis.md)（英語）を参照）
 - TLS で接続できる IMAP サーバー（993番ポート、または STARTTLS）
 - 導入に使う SSH と Composer
 

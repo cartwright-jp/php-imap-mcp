@@ -46,6 +46,31 @@ final class RequestTest extends TestCase
         self::assertSame($expected, Request::isHttps($server));
     }
 
+    /**
+     * @return iterable<string, array{array<string, mixed>, string}>
+     */
+    public static function requestUriVariables(): iterable
+    {
+        yield 'REQUEST_URI (Apache)' => [['REQUEST_URI' => '/mcp/authorize?x=1'], '/mcp/authorize?x=1'];
+        yield 'UNENCODED_URL only (IIS)' => [['UNENCODED_URL' => '/mcp/token'], '/mcp/token'];
+        yield 'REQUEST_URI wins' => [['REQUEST_URI' => '/mcp/', 'UNENCODED_URL' => '/mcp/index.php'], '/mcp/'];
+        yield 'empty REQUEST_URI' => [['REQUEST_URI' => '', 'UNENCODED_URL' => '/mcp/'], '/mcp/'];
+        yield 'nothing' => [[], '/'];
+        yield 'not a string' => [['REQUEST_URI' => ['/mcp/']], '/'];
+        // Any client can send these headers; only the web server's own variables count.
+        yield 'X-Original-URL header only' => [['HTTP_X_ORIGINAL_URL' => '/mcp/authorize'], '/'];
+        yield 'X-Rewrite-URL header only' => [['HTTP_X_REWRITE_URL' => '/mcp/authorize'], '/'];
+    }
+
+    /**
+     * @param array<string, mixed> $server
+     */
+    #[DataProvider('requestUriVariables')]
+    public function testRequestUriIsReadFromTheWebServersVariables(array $server, string $expected): void
+    {
+        self::assertSame($expected, Request::requestUri($server));
+    }
+
     public function testRequestsAreTreatedAsHttpsUnlessSaidOtherwise(): void
     {
         self::assertTrue((new Request('GET', [], ''))->secure);

@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- IIS (Windows) support, community-maintained and not tested in CI: `contrib/iis/web.config`, the counterpart of `public/.htaccess`, and [docs/deploy-iis.md](docs/deploy-iis.md). The request URL is read from IIS's `UNENCODED_URL` when `REQUEST_URI` is missing.
+
 ## [0.2.0] - 2026-11-20
 
 ### Added
