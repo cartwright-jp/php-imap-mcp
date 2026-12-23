@@ -57,6 +57,7 @@ return [
         'save_draft' => true,
         'set_flags' => false,
         'move_email' => false,
+        'mailbox_usage' => true, // read-only: quota and size of each folder (SPEC.md 6)
     ],
     'policy' => [
         'allowed_folders' => [],

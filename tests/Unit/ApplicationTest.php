@@ -10,6 +10,8 @@ use Cartwright\ImapMcp\Auth\Lockout;
 use Cartwright\ImapMcp\Config\Config;
 use Cartwright\ImapMcp\Http\Request;
 use Cartwright\ImapMcp\Http\Response;
+use Cartwright\ImapMcp\Mail\FolderInfo;
+use Cartwright\ImapMcp\Mail\FolderUsage;
 use Cartwright\ImapMcp\Mail\MailException;
 use Cartwright\ImapMcp\Mcp\Server;
 use Cartwright\ImapMcp\Policy\ToolPolicy;
@@ -78,7 +80,7 @@ final class ApplicationTest extends TestCase
         $list = $this->decode($this->app()->handle($this->modern('tools/list', [])));
 
         self::assertSame(
-            ['list_folders', 'search_emails', 'get_email', 'save_draft'],
+            ['list_folders', 'search_emails', 'get_email', 'save_draft', 'mailbox_usage'],
             array_column($list['result']['tools'], 'name'),
         );
     }
@@ -123,7 +125,10 @@ final class ApplicationTest extends TestCase
         $app = $this->app(TestConfig::config(['tools' => ['search_emails' => false]]));
 
         $list = $this->decode($app->handle($this->modern('tools/list', [])));
-        self::assertSame(['list_folders', 'get_email', 'save_draft'], array_column($list['result']['tools'], 'name'));
+        self::assertSame(
+            ['list_folders', 'get_email', 'save_draft', 'mailbox_usage'],
+            array_column($list['result']['tools'], 'name'),
+        );
 
         $call = $app->handle($this->toolCall('search_emails', []));
         self::assertSame(200, $call->status);
@@ -132,6 +137,26 @@ final class ApplicationTest extends TestCase
         self::assertSame('Unknown tool: search_emails', $error['message']);
         self::assertSame('unknown_tool', $this->audit->events('tools/call')[0]['result']);
         self::assertNull($this->mailbox->lastCriteria);
+    }
+
+    public function testMailboxUsageAuditsOnlyCountsAndCanBeTurnedOff(): void
+    {
+        $this->mailbox->folders = [new FolderInfo('INBOX', '.', 'inbox', true, 3, 1)];
+        $this->mailbox->usage = ['INBOX' => new FolderUsage('INBOX', 3, 7340033)];
+
+        $result = $this->decode($this->app()->handle($this->toolCall('mailbox_usage', [])))['result'];
+
+        self::assertFalse($result['isError']);
+        self::assertSame(7340033, $result['structuredContent']['measured_bytes']);
+        $event = $this->audit->events('tools/call')[0];
+        self::assertSame(['folder' => null, 'folders' => 1, 'not_measured' => 0], $event['arguments']);
+        self::assertStringNotContainsString('7340033', serialize($event), 'sizes are not logged');
+
+        $off = $this->app(TestConfig::config(['tools' => ['mailbox_usage' => false]]));
+        $list = $this->decode($off->handle($this->modern('tools/list', [])));
+        self::assertNotContains('mailbox_usage', array_column($list['result']['tools'], 'name'));
+        $error = $this->decode($off->handle($this->toolCall('mailbox_usage', [])))['error'];
+        self::assertSame('Unknown tool: mailbox_usage', $error['message']);
     }
 
     public function testInvalidArgumentsAreAuditedWithoutTheirValues(): void

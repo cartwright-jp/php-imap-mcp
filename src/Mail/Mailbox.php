@@ -20,9 +20,12 @@ interface Mailbox
     public function checkLogin(): void;
 
     /**
+     * @param bool $counts false leaves out the message counts, which take one STATUS per folder: use it when only
+     *                     the names and the special use matter
+     *
      * @return list<FolderInfo>
      */
-    public function listFolders(): array;
+    public function listFolders(bool $counts = true): array;
 
     /**
      * Matching UIDs in ascending order, with the folder's UIDVALIDITY.
@@ -54,6 +57,17 @@ interface Mailbox
      * @return int|null the new UID, or null when the server does not tell
      */
     public function appendDraft(string $folder, string $message, string $messageId): ?int;
+
+    /**
+     * Message count and total size of one folder (SPEC.md 6, mailbox_usage). Leaves the size out (null) rather
+     * than run past the deadline.
+     */
+    public function usage(string $folder, Deadline $deadline): FolderUsage;
+
+    /**
+     * The account's storage quota, or null when the server does not report one (no QUOTA extension, no limit).
+     */
+    public function quota(): ?Quota;
 
     /**
      * Disconnects. Safe to call more than once and when never connected.

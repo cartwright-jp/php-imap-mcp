@@ -22,6 +22,7 @@ final class ToolPolicy
         'save_draft' => true,
         'set_flags' => false,
         'move_email' => false,
+        'mailbox_usage' => true,
     ];
 
     /** @var array<string, bool> */

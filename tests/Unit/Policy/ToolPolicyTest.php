@@ -17,7 +17,7 @@ final class ToolPolicyTest extends TestCase
     {
         $policy = new ToolPolicy();
 
-        foreach (['list_folders', 'search_emails', 'get_email', 'save_draft'] as $tool) {
+        foreach (['list_folders', 'search_emails', 'get_email', 'save_draft', 'mailbox_usage'] as $tool) {
             self::assertTrue($policy->isEnabled($tool), $tool);
         }
         self::assertFalse($policy->isEnabled('set_flags'));

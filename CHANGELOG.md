@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- `mailbox_usage` (read-only, on by default like the other read tools; `tools.mailbox_usage`): the account's quota used and limit (`GETQUOTAROOT`, RFC 9208) when the server supports QUOTA, otherwise `null`, and each folder's message count and size in bytes, largest first. The size comes from `STATUS SIZE` (RFC 8438) or, on servers without it such as Courier-IMAP, from adding up `RFC822.SIZE` in batches; message contents are never fetched. The tool stays within `runtime.request_budget_sec`: when the budget runs low it returns the folders it measured, with `partial: true` and the names of the folders it did not measure in `not_measured`. The audit log records only the folder asked for and the number of folders listed and not measured.
+
 ## [0.2.0] - 2026-11-20
 
 ### Added

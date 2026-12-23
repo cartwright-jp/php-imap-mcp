@@ -20,6 +20,7 @@ A remote [MCP](https://modelcontextprotocol.io/) server in plain PHP that lets C
 | `search_emails` | Searches one folder by sender, recipient, subject, text, date or unread state; newest first, with a short preview |
 | `get_email` | One message: headers, the body as text (HTML converted), attachment names and sizes (not their contents). Does not mark it as read unless asked |
 | `save_draft` | Saves a plain-text draft to the Drafts folder. For a reply, sets `In-Reply-To` and `References` so it stays in the thread, and with `quote: "full"` quotes the original below the body |
+| `mailbox_usage` | How full the mailbox is (quota used and limit, when the server supports QUOTA) and the message count and size of each folder, largest first. Never reads message contents. If the time budget (`runtime.request_budget_sec`) runs low, it returns what it measured with `partial: true` and the folders it did not measure |
 
 Each tool can be turned off in the configuration, and `policy.allowed_folders` limits which folders can be read.
 
@@ -103,7 +104,7 @@ Read this before connecting a real mailbox. To report a vulnerability, see [SECU
 - Mail passwords are not stored on the server. They are sealed in tokens with the server's key (libsodium). An attacker needs both the key and a token to recover a password.
 - The login page accepts only the mail domains you list, and repeated failed logins lock out the IP address and the mail address for a while.
 - The MCP endpoint is limited to the allowed IP ranges and checks the `Origin` header. IMAP is always TLS with certificate verification.
-- The audit log records each tool call (time, account, tool, a summary of the arguments, result, duration). It never records passwords, tokens or message bodies. For drafts it records recipients, subject and body length (and, when quoting, the method and the quote length).
+- The audit log records each tool call (time, account, tool, a summary of the arguments, result, duration). It never records passwords, tokens or message bodies. For drafts it records recipients, subject and body length (and, when quoting, the method and the quote length). For `mailbox_usage` it records only the folder asked for and how many folders were listed and not measured, not the sizes.
 - Sign-ins can be revoked one by one with `php bin/revoke-grant.php <grant>`, or all at once by replacing the key.
 
 ## Status
