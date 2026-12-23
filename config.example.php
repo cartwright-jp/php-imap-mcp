@@ -70,5 +70,7 @@ return [
         'request_budget_sec' => 25,
         'storage_dir' => __DIR__ . '/var', // audit log, lockout, used OAuth codes; outside public_html
         'log_level' => 'info',
+        // Language of the login page and of the header line of quoted replies: 'ja' or 'en'.
+        'language' => 'ja',
     ],
 ];

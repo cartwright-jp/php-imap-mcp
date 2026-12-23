@@ -10,6 +10,7 @@ use Cartwright\ImapMcp\Mail\Mailbox;
 use Cartwright\ImapMcp\Mail\MailException;
 use Cartwright\ImapMcp\Mail\Mime\DraftBuilder;
 use Cartwright\ImapMcp\Mail\Mime\ReplyQuote;
+use Cartwright\ImapMcp\Messages;
 use Cartwright\ImapMcp\Policy\MailPolicy;
 use DateTimeImmutable;
 use DateTimeZone;
@@ -47,6 +48,7 @@ final class SaveDraftTool implements Tool
         private readonly Account $account,
         private readonly MailPolicy $policy,
         private readonly DateTimeZone $timezone,
+        private readonly Messages $messages = new Messages(),
     ) {
     }
 
@@ -202,6 +204,7 @@ final class SaveDraftTool implements Tool
                         $original->date,
                         $original->from,
                         $this->timezone,
+                        $this->messages,
                     );
                     if ($withQuote !== null) {
                         $body = $withQuote;

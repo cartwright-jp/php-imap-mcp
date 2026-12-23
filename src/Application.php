@@ -91,7 +91,7 @@ final class Application
         // arrives, the secret has already been sent, and a refusal makes the mistake visible (SPEC.md 7).
         if (!$request->secure && $oauth->requiresHttps()) {
             return $route === self::ROUTE_AUTHORIZE
-                ? LoginPage::error('HTTPS（https://）で開いてください。', 403)
+                ? LoginPage::error($this->messages()->get('https_required'), 403, $this->messages())
                 : Response::json(403, [
                     'jsonrpc' => '2.0',
                     'error' => ['code' => ErrorCode::INVALID_REQUEST, 'message' => 'HTTPS required'],
@@ -157,7 +157,14 @@ final class Application
         $verifier = new CredentialVerifier($this->mailboxFactory);
         // The login page is opened by the user's browser from anywhere: no IP restriction, its own defences.
         if ($route === self::ROUTE_AUTHORIZE) {
-            return (new AuthorizeEndpoint($oauth, $sealer, $verifier, $this->lockout, $audit))->handle($request);
+            return (new AuthorizeEndpoint(
+                $oauth,
+                $sealer,
+                $verifier,
+                $this->lockout,
+                $audit,
+                messages: $this->messages(),
+            ))->handle($request);
         }
         // Metadata and the token endpoint are used by the client's servers: IP restriction applies.
         $refused = $guard->checkSource($request);
@@ -222,8 +229,16 @@ final class Application
             new ListFoldersTool($mailbox, $policy),
             new SearchEmailsTool($mailbox, $policy, $timezone, $deadline),
             new GetEmailTool($mailbox, $policy, $timezone),
-            new SaveDraftTool($mailbox, $account, $policy, $timezone),
+            new SaveDraftTool($mailbox, $account, $policy, $timezone, $this->messages()),
         ];
+    }
+
+    /**
+     * The text people read, in runtime.language: the login page and the quote header (SPEC.md 6, 7).
+     */
+    private function messages(): Messages
+    {
+        return new Messages($this->config->runtime->language);
     }
 
     private static function internalError(string $message): Response

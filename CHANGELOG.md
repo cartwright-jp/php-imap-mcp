@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- `runtime.language` (`ja` by default, or `en`): the language of the text people read. With `en` the login page and its error page are in English (`<html lang="en">`), and `save_draft`'s quote uses Gmail's English header line (`On Thu, Nov 19, 2026 at 10:51 AM Name <address> wrote:`) and ends a cut quote with `[...]`. Without the setting nothing changes. Tool results, error messages and logs stay in English. Any other value is a configuration error; `bin/check-config.php` shows the language.
+
 ## [0.2.0] - 2026-11-20
 
 ### Added

@@ -8,6 +8,7 @@ use Cartwright\ImapMcp\Auth\IpRange;
 use Cartwright\ImapMcp\Auth\LockoutSettings;
 use Cartwright\ImapMcp\Auth\OAuth\OAuthClient;
 use Cartwright\ImapMcp\Auth\OAuth\OAuthSettings;
+use Cartwright\ImapMcp\Messages;
 use Cartwright\ImapMcp\Policy\MailPolicy;
 use Cartwright\ImapMcp\Policy\ToolPolicy;
 use DateTimeZone;
@@ -35,7 +36,9 @@ final class ConfigParser
     private const DOMAIN_PATTERN = '/^(?=.{1,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9-]{2,63}$/';
     private const LOCKOUT_KEYS = ['max_failures', 'window_sec', 'ban_sec'];
     private const POLICY_KEYS = ['allowed_folders', 'search_limit_max', 'body_max_chars', 'deny_move_to_trash'];
-    private const RUNTIME_KEYS = ['timezone', 'imap_timeout_sec', 'request_budget_sec', 'storage_dir', 'log_level'];
+    private const RUNTIME_KEYS = [
+        'timezone', 'imap_timeout_sec', 'request_budget_sec', 'storage_dir', 'log_level', 'language',
+    ];
 
     /** @var list<string> */
     private array $errors = [];
@@ -420,6 +423,11 @@ final class ConfigParser
             $this->errors[] = 'runtime.log_level must be one of ' . implode(', ', RuntimeSettings::LOG_LEVELS);
             $logLevel = 'info';
         }
+        $language = $raw['language'] ?? 'ja';
+        if (!is_string($language) || !in_array($language, Messages::LANGUAGES, true)) {
+            $this->errors[] = 'runtime.language must be one of ' . implode(', ', Messages::LANGUAGES);
+            $language = 'ja';
+        }
 
         return new RuntimeSettings(
             $timezone,
@@ -427,6 +435,7 @@ final class ConfigParser
             $this->int($raw, 'request_budget_sec', 25, 1, 300, 'runtime.'),
             rtrim($storage, '/\\'),
             $logLevel,
+            $language,
         );
     }
 

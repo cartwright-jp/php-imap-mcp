@@ -5,12 +5,14 @@ declare(strict_types=1);
 namespace Cartwright\ImapMcp\Mail\Mime;
 
 use Cartwright\ImapMcp\Mail\Address;
+use Cartwright\ImapMcp\Messages;
 use DateTimeImmutable;
 use DateTimeZone;
 
 /**
- * Quotes the original email below a reply for save_draft's quote "full" (SPEC.md 6), the way Gmail does in
- * Japanese: a header line such as "2026年11月19日(木) 10:51 山田 太郎 <taro@example.com>:", then each line of the
+ * Quotes the original email below a reply for save_draft's quote "full" (SPEC.md 6), the way Gmail does: a
+ * header line such as "2026年11月19日(木) 10:51 山田 太郎 <taro@example.com>:" (runtime.language ja) or
+ * "On Thu, Nov 19, 2026 at 10:51 AM Taro Yamada <taro@example.com> wrote:" (en), then each line of the
  * original prefixed with "> ". The server copies the original text as is, so the AI never rewrites it.
  */
 final class ReplyQuote
@@ -20,7 +22,8 @@ final class ReplyQuote
 
     /**
      * @param string $original the original body as get_email returns it (untrusted)
-     * @param bool $truncated the original was cut, so the quote ends with TRUNCATED_MARK
+     * @param bool $truncated the original was cut, so the quote ends with a truncation mark
+     *        (TRUNCATED_MARK in Japanese)
      * @param list<Address> $from the original's From; only the first address is shown
      *
      * @return string|null the reply followed by the quote, with LF line endings; null when the original is empty
@@ -32,6 +35,7 @@ final class ReplyQuote
         ?DateTimeImmutable $date,
         array $from,
         DateTimeZone $timezone,
+        Messages $messages = new Messages(),
     ): ?string {
         $lines = self::lines($original);
         if ($lines === []) {
@@ -40,7 +44,7 @@ final class ReplyQuote
 
         $out = rtrim(str_replace(["\r\n", "\r"], "\n", $reply), "\n");
         $out .= $out === '' ? '' : "\n\n";
-        $header = self::header($date, $from, $timezone);
+        $header = self::header($date, $from, $timezone, $messages->language);
         if ($header !== null) {
             $out .= $header . "\n\n";
         }
@@ -48,7 +52,7 @@ final class ReplyQuote
             $out .= ($line === '' ? '>' : '> ' . $line) . "\n";
         }
         if ($truncated) {
-            $out .= self::TRUNCATED_MARK . "\n";
+            $out .= $messages->get('quote_truncated') . "\n";
         }
 
         return $out;
@@ -59,8 +63,15 @@ final class ReplyQuote
      *
      * @return string|null null when neither the date nor a sender is known
      */
-    public static function header(?DateTimeImmutable $date, array $from, DateTimeZone $timezone): ?string
-    {
+    public static function header(
+        ?DateTimeImmutable $date,
+        array $from,
+        DateTimeZone $timezone,
+        string $language = 'ja',
+    ): ?string {
+        if ($language === 'en') {
+            return self::englishHeader($date, $from, $timezone);
+        }
         $parts = [];
         if ($date !== null) {
             $local = $date->setTimezone($timezone);
@@ -76,6 +87,25 @@ final class ReplyQuote
         }
 
         return $parts === [] ? null : implode(' ', $parts) . ':';
+    }
+
+    /**
+     * Gmail's English form: "On Thu, Nov 19, 2026 at 10:51 AM Taro Yamada <taro@example.com> wrote:".
+     *
+     * @param list<Address> $from
+     */
+    private static function englishHeader(?DateTimeImmutable $date, array $from, DateTimeZone $timezone): ?string
+    {
+        $when = $date?->setTimezone($timezone)->format('D, M j, Y \\a\\t g:i A');
+        $who = $from === [] ? null : $from[0]->toString();
+        if ($when === null && $who === null) {
+            return null;
+        }
+        if ($when === null) {
+            return $who . ' wrote:';
+        }
+
+        return 'On ' . $when . ($who === null ? '' : ' ' . $who) . ' wrote:';
     }
 
     /**

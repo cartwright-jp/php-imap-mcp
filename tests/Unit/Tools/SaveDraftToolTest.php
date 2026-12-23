@@ -11,6 +11,8 @@ use Cartwright\ImapMcp\Mail\MailException;
 use Cartwright\ImapMcp\Mail\MessageDetail;
 use Cartwright\ImapMcp\Mail\Mime\DraftBuilder;
 use Cartwright\ImapMcp\Mail\Mime\HeaderBlock;
+use Cartwright\ImapMcp\Mail\Mime\ReplyQuote;
+use Cartwright\ImapMcp\Messages;
 use Cartwright\ImapMcp\Policy\MailPolicy;
 use Cartwright\ImapMcp\Tests\Support\FakeMailbox;
 use Cartwright\ImapMcp\Tests\Support\MailFixtures;
@@ -29,6 +31,8 @@ use PHPUnit\Framework\TestCase;
 #[CoversClass(DraftBuilder::class)]
 #[CoversClass(MailOutput::class)]
 #[CoversClass(ToolResult::class)]
+#[CoversClass(ReplyQuote::class)]
+#[CoversClass(Messages::class)]
 final class SaveDraftToolTest extends TestCase
 {
     private FakeMailbox $mailbox;
@@ -204,6 +208,53 @@ final class SaveDraftToolTest extends TestCase
         self::assertTrue($out['quote_truncated']);
         self::assertStringEndsWith("> あいう\r\n（以下省略）\r\n", $this->appendedBody());
         self::assertSame(['quote' => 'full', 'quote_chars' => 3], $result->audit);
+    }
+
+    public function testEnglishQuoteHeaderAndTruncationMarkWithRuntimeLanguageEn(): void
+    {
+        $this->mailbox->details['INBOX'][7] = MailFixtures::detail(7, "Hello,\n\nsee you on Monday.");
+
+        $english = $this->tool(messages: new Messages('en'));
+        $english->call(['in_reply_to_uid' => 7, 'quote' => 'full', 'body' => 'Thanks.']);
+
+        self::assertSame(
+            "Thanks.\r\n\r\n"
+            . "On Mon, Nov 9, 2026 at 10:15 AM 佐藤 花子 <hanako@example.com> wrote:\r\n\r\n"
+            . "> Hello,\r\n"
+            . ">\r\n"
+            . "> see you on Monday.\r\n",
+            $this->appendedBody(),
+        );
+
+        $original = MailFixtures::detail(8, 'abc');
+        $this->mailbox->details['INBOX'][8] = new MessageDetail(
+            8,
+            100,
+            $original->date,
+            $original->from,
+            $original->to,
+            [],
+            [],
+            $original->subject,
+            null,
+            null,
+            [],
+            true,
+            false,
+            'abc',
+            MessageDetail::FORMAT_TEXT,
+            true,
+            [],
+        );
+        $out = $this->structured($english->call([
+            'in_reply_to_uid' => 8,
+            'quote' => 'full',
+            'max_quote_chars' => 3,
+            'body' => 'x',
+        ]));
+        self::assertTrue($out['quote_truncated']);
+        self::assertStringEndsWith("> abc\r\n[...]\r\n", $this->appendedBody());
+        self::assertStringNotContainsString('（以下省略）', $this->appendedBody());
     }
 
     public function testDefaultMaxQuoteCharsFollowsALowerPolicyLimit(): void
@@ -410,13 +461,17 @@ final class SaveDraftToolTest extends TestCase
         self::assertArrayNotHasKey('bcc', $definition['inputSchema']['properties']);
     }
 
-    private function tool(?string $draftsFolder = null, ?MailPolicy $policy = null): SaveDraftTool
-    {
+    private function tool(
+        ?string $draftsFolder = null,
+        ?MailPolicy $policy = null,
+        Messages $messages = new Messages(),
+    ): SaveDraftTool {
         return new SaveDraftTool(
             $this->mailbox,
             new Account('default', 'test@example.com', 'x', 'imap.example.com', 993, 'ssl', '山田 太郎', $draftsFolder),
             $policy ?? new MailPolicy(),
             new DateTimeZone('Asia/Tokyo'),
+            $messages,
         );
     }
 

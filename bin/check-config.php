@@ -88,6 +88,7 @@ printf("Lockout: %d failures in %ds -> %ds ban\n", $lockout->maxFailures, $locko
 $enabled = array_filter(array_keys(ToolPolicy::DEFAULTS), static fn (string $t): bool => $config->tools->isEnabled($t));
 printf("Enabled tools: %s\n", implode(', ', $enabled));
 printf("Storage: %s\n", $storage);
+printf("Language of the login page and quote headers: %s\n", $config->runtime->language);
 
 // Reads a line from the terminal without echoing it when possible.
 $readPassword = static function (string $prompt): string {

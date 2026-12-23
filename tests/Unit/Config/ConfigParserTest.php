@@ -52,6 +52,7 @@ final class ConfigParserTest extends TestCase
         self::assertSame('/home/u/php-imap-mcp/var', $config->runtime->storageDir);
         self::assertSame('/home/u/php-imap-mcp/var/logs', $config->runtime->auditLogDir());
         self::assertSame('/home/u/php-imap-mcp/var/oauth', $config->runtime->oauthDir());
+        self::assertSame('ja', $config->runtime->language, 'the login page and quote header stay Japanese');
         self::assertSame(
             ['auth.oauth.clients[1] has no secret_hash: it is a public client (PKCE only)'],
             $config->warnings,
@@ -67,11 +68,12 @@ final class ConfigParserTest extends TestCase
             ],
             'tools' => ['set_flags' => true, 'save_draft' => false],
             'policy' => ['allowed_folders' => ['INBOX'], 'search_limit_max' => 20, 'deny_move_to_trash' => false],
-            'runtime' => ['timezone' => 'UTC', 'storage_dir' => 'data', 'log_level' => 'debug'],
+            'runtime' => ['timezone' => 'UTC', 'storage_dir' => 'data', 'log_level' => 'debug', 'language' => 'en'],
         ]);
 
         self::assertSame(['https://claude.ai'], $config->allowedOrigins);
         self::assertSame(5, $config->lockout->maxFailures);
+        self::assertSame('en', $config->runtime->language);
         self::assertTrue($config->tools->isEnabled('set_flags'));
         self::assertFalse($config->tools->isEnabled('save_draft'));
         self::assertTrue($config->policy->isFolderAllowed('INBOX'));
@@ -125,6 +127,9 @@ final class ConfigParserTest extends TestCase
         yield 'trash flag not bool' => [['policy' => ['deny_move_to_trash' => 'yes']], 'deny_move_to_trash'];
         yield 'bad timezone' => [['runtime' => ['timezone' => 'Mars/Base']], 'runtime.timezone'];
         yield 'bad log level' => [['runtime' => ['log_level' => 'verbose']], 'runtime.log_level'];
+        yield 'bad language' => [['runtime' => ['language' => 'fr']], 'runtime.language'];
+        yield 'language in capitals' => [['runtime' => ['language' => 'EN']], 'runtime.language'];
+        yield 'language not a string' => [['runtime' => ['language' => ['en']]], 'runtime.language'];
         yield 'empty storage dir' => [['runtime' => ['storage_dir' => '']], 'runtime.storage_dir'];
         yield 'typo in security key' => [
             ['auth' => ['allowed_ip' => ['203.0.113.0/24']]],

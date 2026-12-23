@@ -70,7 +70,7 @@ Claude（Web、デスクトップ、スマホ）
    php bin/generate-client-secret.php  # ハッシュを auth.oauth.clients[].secret_hash に。シークレットは claude.ai に入力するので控えておく
    ```
 
-   `config.php` では、少なくとも `auth.oauth.resource`（MCP の URL。例: `https://example.com/mcp/`）、`auth.oauth.imap.host`（例: `imap.example.com`）、`auth.oauth.allowed_email_domains` を書き換えます。知らないキーや安全でない値は拒否されるので、綴りの誤りで制限が黙って外れることはありません。
+   `config.php` では、少なくとも `auth.oauth.resource`（MCP の URL。例: `https://example.com/mcp/`）、`auth.oauth.imap.host`（例: `imap.example.com`）、`auth.oauth.allowed_email_domains` を書き換えます。知らないキーや安全でない値は拒否されるので、綴りの誤りで制限が黙って外れることはありません。ログイン画面と、返信で引用するときの引用ヘッダー行は、初期は日本語です。英語にするには `runtime.language` を `en` にします。
 
 3. **設定と IMAP のログインを確かめる**（パスワードを尋ねられます。保存はしません）。
 

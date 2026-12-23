@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Cartwright\ImapMcp\Auth\OAuth;
 
 use Cartwright\ImapMcp\Http\Response;
+use Cartwright\ImapMcp\Messages;
 
 /**
  * HTML of the login page and of authorization errors (SPEC.md 7). Every value is escaped; no scripts,
@@ -23,37 +24,40 @@ final class LoginPage
         string $email = '',
         ?string $error = null,
         int $status = 200,
+        Messages $messages = new Messages(),
     ): Response {
-        $body = sprintf(
-            '<h1>メールアカウントでログイン</h1>'
-            . '<p><strong>%s</strong> がこのメールボックスへのアクセスを求めています。'
-            . 'ログインすると <strong>%s</strong> に戻ります。</p>'
-            . '%s'
+        $m = $messages;
+        $body = '<h1>' . self::e($m->get('login_heading')) . '</h1>'
+            . '<p>' . sprintf($m->get('login_intro'), self::e($clientName), self::e($redirectHost)) . '</p>'
+            . ($error === null ? '' : '<p class="error" role="alert">' . self::e($error) . '</p>')
             . '<form method="post" autocomplete="on">'
-            . '<input type="hidden" name="request" value="%s">'
-            . '<label>メールアドレス<input type="email" name="email" value="%s" required autocomplete="username"></label>'
-            . '<label>パスワード<input type="password" name="password" required autocomplete="current-password"></label>'
-            . '<button type="submit">ログイン</button>'
+            . '<input type="hidden" name="request" value="' . self::e($request) . '">'
+            . '<label>' . self::e($m->get('email'))
+            . '<input type="email" name="email" value="' . self::e($email) . '"'
+            . ' required autocomplete="username"></label>'
+            . '<label>' . self::e($m->get('password'))
+            . '<input type="password" name="password" required autocomplete="current-password"></label>'
+            . '<button type="submit">' . self::e($m->get('sign_in')) . '</button>'
             . '</form>'
-            . '<p class="note">パスワードはこのサーバーとメールサーバーの間でだけ使われ、%s には渡されません。'
-            . 'このサーバーからメールが送信されることはありません。</p>',
-            self::e($clientName),
-            self::e($redirectHost),
-            $error === null ? '' : '<p class="error" role="alert">' . self::e($error) . '</p>',
-            self::e($request),
-            self::e($email),
-            self::e($clientName),
-        );
+            . '<p class="note">' . self::e(sprintf($m->get('login_note'), $clientName)) . '</p>';
 
-        return Response::html($status, self::page('ログイン', $body), self::headers($redirectOrigin));
+        return Response::html(
+            $status,
+            self::page($m->get('login_title'), $body, $m->language),
+            self::headers($redirectOrigin),
+        );
     }
 
-    public static function error(string $message, int $status = 400): Response
+    public static function error(string $message, int $status = 400, Messages $messages = new Messages()): Response
     {
-        $body = '<h1>ログインを続けられません</h1><p class="error">' . self::e($message) . '</p>'
-            . '<p>接続元のアプリに戻り、最初からやり直してください。</p>';
+        $body = '<h1>' . self::e($messages->get('error_heading')) . '</h1><p class="error">' . self::e($message)
+            . '</p><p>' . self::e($messages->get('error_retry')) . '</p>';
 
-        return Response::html($status, self::page('エラー', $body), self::headers(null));
+        return Response::html(
+            $status,
+            self::page($messages->get('error_title'), $body, $messages->language),
+            self::headers(null),
+        );
     }
 
     /**
@@ -74,9 +78,9 @@ final class LoginPage
         ];
     }
 
-    private static function page(string $title, string $body): string
+    private static function page(string $title, string $body, string $language): string
     {
-        return '<!doctype html><html lang="ja"><head><meta charset="utf-8">'
+        return '<!doctype html><html lang="' . self::e($language) . '"><head><meta charset="utf-8">'
             . '<meta name="viewport" content="width=device-width, initial-scale=1">'
             . '<meta name="robots" content="noindex">'
             . '<title>' . self::e($title) . ' - php-imap-mcp</title><style>'

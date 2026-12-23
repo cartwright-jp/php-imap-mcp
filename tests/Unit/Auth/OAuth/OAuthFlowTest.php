@@ -452,6 +452,38 @@ final class OAuthFlowTest extends TestCase
         self::assertSame(400, $response->status);
     }
 
+    public function testLoginPagesFollowRuntimeLanguage(): void
+    {
+        $default = $this->app()->handle($this->get('/mcp/authorize', $this->authorizeQuery(TestConfig::pkce())));
+        self::assertStringContainsString('<html lang="ja">', $default->body, 'Japanese unless set otherwise');
+
+        $config = TestConfig::config(['runtime' => ['language' => 'en']], $this->dir->path . '/var');
+        $app = $this->app($config);
+        $page = $app->handle($this->get('/mcp/authorize', $this->authorizeQuery(TestConfig::pkce())));
+        self::assertSame(200, $page->status);
+        self::assertStringContainsString('<html lang="en">', $page->body);
+        self::assertStringContainsString('<strong>Claude</strong> is asking for access to this mailbox', $page->body);
+        self::assertStringContainsString('<button type="submit">Sign in</button>', $page->body);
+        self::assertDoesNotMatchRegularExpression('/[\p{Han}\p{Hiragana}\p{Katakana}]/u', $page->body);
+
+        $failed = $this->submitLogin($page, 'wrong-password', $config);
+        self::assertSame(400, $failed->status);
+        self::assertStringContainsString('The email address or password is not correct.', $failed->body);
+
+        $unknown = $app->handle(
+            $this->get('/mcp/authorize', ['client_id' => 'nobody'] + $this->authorizeQuery(TestConfig::pkce())),
+        );
+        self::assertSame(400, $unknown->status);
+        self::assertStringContainsString('<html lang="en">', $unknown->body);
+        self::assertStringContainsString('This app is not registered with this server.', $unknown->body);
+
+        $plain = $app->handle(
+            self::overPlainHttp($this->get('/mcp/authorize', $this->authorizeQuery(TestConfig::pkce()))),
+        );
+        self::assertSame(403, $plain->status);
+        self::assertStringContainsString('Open this page over HTTPS', $plain->body);
+    }
+
     // ---- the resource server ----
 
     public function testMcpWithoutTokenPointsToTheMetadata(): void

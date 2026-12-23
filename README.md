@@ -68,7 +68,7 @@ A detailed, step-by-step [deployment guide](docs/deploy-xserver.md) is available
    php bin/generate-client-secret.php  # hash → auth.oauth.clients[].secret_hash; keep the secret for claude.ai
    ```
 
-   In `config.php`, set at least `auth.oauth.resource` (the MCP URL, for example `https://example.com/mcp/`), `auth.oauth.imap.host` (for example `imap.example.com`) and `auth.oauth.allowed_email_domains`. Unknown keys and unsafe values are rejected, so a typo cannot silently turn a restriction off.
+   In `config.php`, set at least `auth.oauth.resource` (the MCP URL, for example `https://example.com/mcp/`), `auth.oauth.imap.host` (for example `imap.example.com`) and `auth.oauth.allowed_email_domains`. Unknown keys and unsafe values are rejected, so a typo cannot silently turn a restriction off. The login page and the header line above a quoted reply are in Japanese by default; set `runtime.language` to `en` for English.
 
 3. **Check the configuration and the IMAP login** (the password is asked for and not stored):
 

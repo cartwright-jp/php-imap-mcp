@@ -20,6 +20,8 @@ final class RuntimeSettings
         /** Holds logs/ (audit log) and lockout/; must be outside public_html. */
         public readonly string $storageDir,
         public readonly string $logLevel,
+        /** Language of the login page and of quoted-reply headers: one of Messages::LANGUAGES. */
+        public readonly string $language = 'ja',
     ) {
     }
 

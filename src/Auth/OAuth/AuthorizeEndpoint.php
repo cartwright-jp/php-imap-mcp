@@ -9,6 +9,7 @@ use Cartwright\ImapMcp\Http\Request;
 use Cartwright\ImapMcp\Http\Response;
 use Cartwright\ImapMcp\Log\AuditLogger;
 use Cartwright\ImapMcp\Mail\MailException;
+use Cartwright\ImapMcp\Messages;
 use Closure;
 
 /**
@@ -24,8 +25,6 @@ final class AuthorizeEndpoint
     public const CSRF_COOKIE = 'pim_login';
     private const CHALLENGE_PATTERN = '/^[A-Za-z0-9\-_]{43}$/';
     private const STATE_MAX = 1024;
-    private const TOO_MANY = '試行回数が多すぎます。しばらくしてからやり直してください。';
-    private const UNREACHABLE = 'メールサーバーに接続できません。しばらくしてからやり直してください。';
     private const PARAMETERS = [
         'response_type', 'client_id', 'redirect_uri', 'state', 'code_challenge', 'code_challenge_method',
         'resource', 'scope',
@@ -44,6 +43,7 @@ final class AuthorizeEndpoint
         private readonly Lockout $lockout,
         private readonly AuditLogger $audit,
         ?Closure $clock = null,
+        private readonly Messages $messages = new Messages(),
     ) {
         $this->clock = $clock ?? time(...);
     }
@@ -64,18 +64,18 @@ final class AuthorizeEndpoint
     {
         foreach (self::PARAMETERS as $name) {
             if ($request->isRepeated($name)) {
-                return LoginPage::error('リクエストが正しくありません（パラメータが重複しています）。');
+                return $this->error('repeated_parameter');
             }
         }
         // Until client and redirect URI are verified, errors are shown here and never redirected
         // (OAuth 2.1 4.1.2.1: no open redirector).
         $client = $this->settings->clients[(string) $request->query('client_id')] ?? null;
         if ($client === null) {
-            return LoginPage::error('登録されていないクライアントです。');
+            return $this->error('unknown_client');
         }
         $redirectUri = (string) $request->query('redirect_uri');
         if (!$client->allowsRedirectUri($redirectUri)) {
-            return LoginPage::error('リダイレクト先が登録されたものと一致しません。');
+            return $this->error('redirect_mismatch');
         }
         $state = $request->query('state');
         $fail = fn (string $error, string $description): Response
@@ -125,11 +125,11 @@ final class AuthorizeEndpoint
         $claims = $this->sealer->open(Sealer::LOGIN_REQUEST, (string) $request->form('request'));
         $login = Claims::of($claims, ['cid', 'ru', 'cc', 'csrf']);
         if ($login === null || $login->int('exp') <= ($this->clock)()) {
-            return LoginPage::error('ログインの有効期限が切れました。');
+            return $this->error('login_expired');
         }
         $client = $this->settings->clients[$login->string('cid')] ?? null;
         if ($client === null || !$client->allowsRedirectUri($login->string('ru'))) {
-            return LoginPage::error('登録されていないクライアントです。');
+            return $this->error('unknown_client');
         }
         // CSRF: the form must come from this server's page in this browser (login CSRF would sign the victim
         // in to the attacker's mailbox). The page sends Referrer-Policy: same-origin, so browsers put the real
@@ -141,7 +141,7 @@ final class AuthorizeEndpoint
             $origin !== $this->settings->origin()
             || $cookie === null || !hash_equals($login->string('csrf'), $cookie)
         ) {
-            return LoginPage::error('ブラウザの確認に失敗しました（Cookie を有効にしてください）。', 403);
+            return $this->error('browser_check_failed', 403);
         }
         $state = is_string($claims['st'] ?? null) ? $claims['st'] : null;
         $sealedRequest = (string) $request->form('request');
@@ -151,7 +151,14 @@ final class AuthorizeEndpoint
         $ipKey = 'login-ip:' . $request->remoteAddr;
         $mailKey = 'login-mail:' . strtolower($email);
         if ($this->lockout->bannedFor($ipKey) !== null || $this->lockout->bannedFor($mailKey) !== null) {
-            return $this->form($client, $login->string('ru'), $sealedRequest, $email, self::TOO_MANY, 429);
+            return $this->form(
+                $client,
+                $login->string('ru'),
+                $sealedRequest,
+                $email,
+                $this->messages->get('too_many'),
+                429,
+            );
         }
         if (
             filter_var($email, FILTER_VALIDATE_EMAIL) === false || !$this->settings->isEmailAllowed($email)
@@ -162,17 +169,38 @@ final class AuthorizeEndpoint
         ) {
             $this->recordFailure($ipKey, $mailKey, 'not_allowed');
 
-            return $this->form($client, $login->string('ru'), $sealedRequest, $email, 'このメールアドレスではログインできません。', 400);
+            return $this->form(
+                $client,
+                $login->string('ru'),
+                $sealedRequest,
+                $email,
+                $this->messages->get('address_not_allowed'),
+                400,
+            );
         }
         try {
             $valid = $this->verifier->verify($this->settings->account($email, $password));
         } catch (MailException) {
-            return $this->form($client, $login->string('ru'), $sealedRequest, $email, self::UNREACHABLE, 503);
+            return $this->form(
+                $client,
+                $login->string('ru'),
+                $sealedRequest,
+                $email,
+                $this->messages->get('unreachable'),
+                503,
+            );
         }
         if (!$valid) {
             $this->recordFailure($ipKey, $mailKey, 'bad_credentials');
 
-            return $this->form($client, $login->string('ru'), $sealedRequest, $email, 'メールアドレスまたはパスワードが正しくありません。', 400);
+            return $this->form(
+                $client,
+                $login->string('ru'),
+                $sealedRequest,
+                $email,
+                $this->messages->get('bad_credentials'),
+                400,
+            );
         }
         $this->lockout->reset($ipKey);
         $this->lockout->reset($mailKey);
@@ -192,6 +220,11 @@ final class AuthorizeEndpoint
         $this->audit->record('oauth_login', ['client' => $client->id, 'grant' => $grantId, 'account' => $email]);
 
         return $this->withCookie($this->redirect($login->string('ru'), ['code' => $code], $state), '', 0);
+    }
+
+    private function error(string $key, int $status = 400): Response
+    {
+        return LoginPage::error($this->messages->get($key), $status, $this->messages);
     }
 
     private function recordFailure(string $ipKey, string $mailKey, string $reason): void
@@ -219,7 +252,7 @@ final class AuthorizeEndpoint
         $host = $parts['host'] ?? $redirectUri;
         $origin = ($parts['scheme'] ?? 'https') . '://' . $host . (isset($parts['port']) ? ':' . $parts['port'] : '');
 
-        return LoginPage::form($client->name, $host, $origin, $sealedRequest, $email, $error, $status);
+        return LoginPage::form($client->name, $host, $origin, $sealedRequest, $email, $error, $status, $this->messages);
     }
 
     /**
