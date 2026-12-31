@@ -21,6 +21,7 @@ use Cartwright\ImapMcp\Mail\Mime\HtmlToText;
 use Cartwright\ImapMcp\Mail\Mime\TransferDecoder;
 use Cartwright\ImapMcp\Mail\SearchCriteria;
 use Cartwright\ImapMcp\Mail\SearchResult;
+use Cartwright\ImapMcp\Mail\UidSet;
 use DateTimeImmutable;
 use Throwable;
 use Webklex\PHPIMAP\Config as WebklexConfig;
@@ -76,8 +77,8 @@ final class ImapMailbox implements Mailbox
 
     /**
      * @param list<string> $ignoredCapabilities only tests set this, to run the fallbacks for servers without an
-     *                                          extension (e.g. STATUS=SIZE, which Courier-IMAP lacks) on a server
-     *                                          that has it; never configurable
+     *                                          extension (e.g. MOVE or STATUS=SIZE, which Courier-IMAP lacks)
+     *                                          on a server that has it; never configurable
      */
     public function __construct(
         private readonly Account $account,
@@ -442,6 +443,29 @@ final class ImapMailbox implements Mailbox
         return null;
     }
 
+    public function move(string $folder, int $uidValidity, UidSet $uids, string $toFolder): int
+    {
+        $destination = self::encodeName($toFolder);
+        if ($this->statusOf($destination, ['MESSAGES']) === null) {
+            throw MailException::folderNotFound($toFolder);
+        }
+        $existing = $this->existingUids($folder, $uidValidity, $uids);
+        if ($existing === null) {
+            return 0;
+        }
+        $imap = $this->connection();
+        $target = $imap->escapeString($destination);
+        if ($this->hasCapability('MOVE')) {
+            $this->command('UID MOVE', [$existing->toImap(), $target]); // RFC 6851
+        } else {
+            $this->assertExpungeIsSafe($folder, $existing);
+            $this->command('UID COPY', [$existing->toImap(), $target]);
+            $this->removeUids($existing);
+        }
+
+        return $existing->count();
+    }
+
     public function close(): void
     {
         if ($this->imap !== null) {
@@ -551,6 +575,73 @@ final class ImapMailbox implements Mailbox
         ];
 
         return $result['uidvalidity'];
+    }
+
+    /**
+     * The UIDs of the set that are still in the folder, after checking that the UIDs belong to this UIDVALIDITY.
+     * Opens the folder writable.
+     */
+    private function existingUids(string $folder, int $uidValidity, UidSet $uids): ?UidSet
+    {
+        if ($this->open($folder, true) !== $uidValidity) {
+            throw MailException::uidValidityChanged($folder);
+        }
+        $found = $this->searchUids(['UID', $uids->toImap()]);
+        $found = array_values(array_intersect($found, $uids->uids)); // never more than was asked for
+
+        return $found === [] ? null : new UidSet($found);
+    }
+
+    /**
+     * Without UIDPLUS, EXPUNGE removes every message marked \Deleted in the folder, not only ours: refuse when
+     * any other message is marked. Call with the folder open writable.
+     */
+    private function assertExpungeIsSafe(string $folder, UidSet $uids): void
+    {
+        if ($this->hasCapability('UIDPLUS')) {
+            return;
+        }
+        if (array_diff($this->searchUids(['DELETED']), $uids->uids) !== []) {
+            throw MailException::unsafeExpunge($folder);
+        }
+    }
+
+    /**
+     * Marks exactly these UIDs \Deleted and expunges them (UID EXPUNGE with UIDPLUS; otherwise EXPUNGE, made safe by
+     * assertExpungeIsSafe()). Call with the folder open writable.
+     */
+    private function removeUids(UidSet $uids): void
+    {
+        $this->command('UID STORE', [$uids->toImap(), '+FLAGS.SILENT', '(\\Deleted)']);
+        if ($this->hasCapability('UIDPLUS')) {
+            $this->command('UID EXPUNGE', [$uids->toImap()]); // RFC 4315: only these UIDs
+        } else {
+            $this->command('EXPUNGE', []);
+        }
+    }
+
+    /**
+     * UID SEARCH in the open folder.
+     *
+     * @param list<string> $criteria
+     *
+     * @return list<int>
+     */
+    private function searchUids(array $criteria): array
+    {
+        $uids = [];
+        foreach ($this->command('UID SEARCH', $criteria) as $tokens) {
+            if (($tokens[0] ?? null) !== 'SEARCH') {
+                continue;
+            }
+            foreach (array_slice($tokens, 1) as $uid) {
+                if (is_string($uid) && ctype_digit($uid)) {
+                    $uids[] = (int) $uid;
+                }
+            }
+        }
+
+        return $uids;
     }
 
     /**

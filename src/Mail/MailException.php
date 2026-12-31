@@ -39,10 +39,24 @@ class MailException extends RuntimeException
         return new self(sprintf("Folder '%s' does not exist. Use list_folders to see the folder names.", $folder));
     }
 
+    public static function folderNotAllowed(string $folder): self
+    {
+        return new self(sprintf("Folder '%s' is not allowed by the server policy.", $folder));
+    }
+
     public static function uidValidityChanged(string $folder): self
     {
         return new self(sprintf(
             "The UIDs of folder '%s' have changed since the search. Run search_emails again.",
+            $folder,
+        ));
+    }
+
+    public static function unsafeExpunge(string $folder): self
+    {
+        return new self(sprintf(
+            "Folder '%s' has other messages marked as deleted, and this server cannot remove only the requested "
+                . 'ones. Nothing was changed.',
             $folder,
         ));
     }

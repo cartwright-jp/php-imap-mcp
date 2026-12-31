@@ -24,6 +24,8 @@ final class Account
         public readonly ?string $draftsFolder = null,
         /** Sent folder name; null means detect it from the special-use flags. */
         public readonly ?string $sentFolder = null,
+        /** Trash folder name, refused by move_email as well as the detected one; null means detection only. */
+        public readonly ?string $trashFolder = null,
     ) {
     }
 

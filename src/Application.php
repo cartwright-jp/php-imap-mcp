@@ -32,8 +32,10 @@ use Cartwright\ImapMcp\Mcp\Server;
 use Cartwright\ImapMcp\Tools\GetEmailTool;
 use Cartwright\ImapMcp\Tools\ListFoldersTool;
 use Cartwright\ImapMcp\Tools\MailboxUsageTool;
+use Cartwright\ImapMcp\Tools\MoveEmailTool;
 use Cartwright\ImapMcp\Tools\SaveDraftTool;
 use Cartwright\ImapMcp\Tools\SearchEmailsTool;
+use Cartwright\ImapMcp\Tools\SpecialFolders;
 use Cartwright\ImapMcp\Tools\Tool;
 use Cartwright\ImapMcp\Tools\ToolRegistry;
 use Closure;
@@ -232,6 +234,7 @@ final class Application
             new GetEmailTool($mailbox, $policy, $timezone),
             new SaveDraftTool($mailbox, $account, $policy, $timezone, $this->messages()),
             new MailboxUsageTool($mailbox, $policy, $deadline),
+            new MoveEmailTool($mailbox, $policy, new SpecialFolders($mailbox, $account)),
         ];
     }
 
